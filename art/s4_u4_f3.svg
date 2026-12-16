@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+<g stroke="#2b2038" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M26 40Q3 42 5 29L12 30Q1 25 3 9L23 22Z" fill="#ffcb33"/>
+  <g transform="translate(64 0) scale(-1 1)">
+  <path d="M26 40Q3 42 5 29L12 30Q1 25 3 9L23 22Z" fill="#ffcb33"/>
+  </g>
+  <g transform="translate(0 -4)">
+  <path d="M10 29 6 7 24 17Q32 14 40 17L58 7 54 29Q61 57 32 57Q3 57 10 29Z" fill="#9855ef"/>
+  <ellipse cx="21" cy="30" rx="11" ry="12" fill="#ffe1a1"/>
+  <ellipse cx="22" cy="30" rx="3.2" ry="4.4" fill="#2b2038" stroke="none"/>
+  <ellipse cx="21" cy="28.4" rx="1.15" ry="1.15" fill="#fff9e7" stroke="none"/>
+  <g transform="translate(64 0) scale(-1 1)">
+  <ellipse cx="21" cy="30" rx="11" ry="12" fill="#ffe1a1"/>
+  <ellipse cx="22" cy="30" rx="3.2" ry="4.4" fill="#2b2038" stroke="none"/>
+  <ellipse cx="21" cy="28.4" rx="1.15" ry="1.15" fill="#fff9e7" stroke="none"/>
+  </g>
+  <path d="M26 36H38L32 44Z" fill="#ff852e"/>
+  </g>
+  <path d="M18 18 15 5 26 11 32 2 38 11 49 5 46 18Z" fill="#ffcb33"/>
+  <ellipse cx="32" cy="12" rx="3" ry="3" fill="#ff435d" stroke="none"/>
+  <path d="M32 45Q20 37 4 39L9 55 32 61 55 55 60 39Q44 37 32 45Z" fill="#9855ef"/>
+  <path d="M32 46V59" fill="none"/>
+  <path d="M32 45 13 36 13 46 32 55Z" fill="#fff9e7"/>
+  <g transform="translate(64 0) scale(-1 1)">
+  <path d="M32 45 13 36 13 46 32 55Z" fill="#fff9e7"/>
+  </g>
+  <path d="M32 50m0-6 2 4 4 2-4 2-2 4-2-4-4-2 4-2Z" fill="#ffcb33"/>
+</g>
+</svg>

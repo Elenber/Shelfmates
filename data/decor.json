@@ -1,0 +1,18 @@
+[
+  {"id":"machine_red", "slot":"machine", "name":"Красный", "price":0},
+  {"id":"machine_mint", "slot":"machine", "name":"Мятный", "price":10000},
+  {"id":"machine_night", "slot":"machine", "name":"Ночной", "price":100000},
+  {"id":"machine_gold", "slot":"machine", "name":"Золотой", "price":2500000},
+  {"id":"theme_violet", "slot":"theme", "name":"Фиолет", "price":0},
+  {"id":"theme_forest", "slot":"theme", "name":"Лес", "price":25000},
+  {"id":"theme_ocean", "slot":"theme", "name":"Океан", "price":200000},
+  {"id":"theme_sunset", "slot":"theme", "name":"Закат", "price":750000},
+  {"id":"garland", "slot":"garland", "name":"Гирлянда", "price":50000},
+  {"id":"crown", "slot":"crown", "name":"Корона", "price":400000},
+  {"id":"machine_pink", "slot":"machine", "name":"Розовый", "level":5},
+  {"id":"theme_chocolate", "slot":"theme", "name":"Шоколад", "level":10},
+  {"id":"machine_emerald", "slot":"machine", "name":"Изумруд", "level":15},
+  {"id":"theme_midnight", "slot":"theme", "name":"Полночь", "level":20},
+  {"id":"garland_gold", "slot":"garland", "name":"Огни золота", "level":25},
+  {"id":"crown_gems", "slot":"crown", "name":"Диадема", "level":30}
+]

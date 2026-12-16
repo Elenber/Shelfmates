@@ -1,0 +1,47 @@
+{
+  "team": {
+    "per_power": {"coins": 0.04, "speed": 0.012, "crumbs": 0.1, "gold": 0.0003},
+    "rarity_power": {"common": 1, "uncommon": 1.5, "rare": 2.5, "secret": 3.5},
+    "stage_power": [1, 1.5, 2], "golden_power": 1.5, "speed_cap": 0.3,
+    "brigade": 1.5, "variety": 1.25, "countrymen": 0.1,
+    "recipe_income": 0.03, "recipe_crumbs": 30,
+    "guest_wait": 1200, "guest_income_minutes": 10, "guest_min_tokens": 100,
+    "guest_crumbs": 10, "guest_crumbs_step": 2, "guest_golden_every": 25
+  },
+  "interval": 300,
+  "capacity": 12,
+  "collector": {
+    "figure_xp": 10, "stage_xp": 10, "golden_xp": 40,
+    "max_level": 30, "base_cost": 30, "cost_step": 6,
+    "income": 0.05, "hopper": 1, "interval": 0.02, "golden": 0.0005,
+    "cycle": ["income", "hopper", "interval", "decor", "golden"]
+  },
+  "starter_capsules": 10,
+  "crank_seconds": 2,
+  "crank_cooldown": 2,
+  "pity": 30,
+  "series_bonus": 0.5,
+  "golden_chance": 0.005,
+  "golden_income": 2,
+  "golden_capsule_cost": 150000,
+  "golden_capsule_growth": 1.22,
+  "golden_gild_factor": 50,
+  "series_interval_multipliers": [1, 1, 1, 1],
+  "series_pity_multipliers": [1, 1, 1, 1],
+  "series_rare_factors": [1, 0.75, 0.6, 0.5],
+  "print_multipliers": [4, 8, 12, 16],
+  "merge_costs": [3, 9],
+  "form_income": [1, 2, 4],
+  "rarities": {
+    "common":   {"count": 6, "chance": 0.70, "income": 1,  "crumbs": 1,  "print": 10},
+    "uncommon": {"count": 4, "chance": 0.24, "income": 2,  "crumbs": 3,  "print": 30},
+    "rare":     {"count": 2, "chance": 0.05, "income": 5,  "crumbs": 10, "print": 100},
+    "secret":   {"count": 1, "chance": 0.01, "income": 15, "crumbs": 40, "print": 200}
+  },
+  "upgrades": {
+    "motor":  {"max": 8, "cost": 20,  "growth": 1.8, "interval_factor": 0.9},
+    "hopper": {"max": 7, "cost": 30,  "growth": 1.7, "extra": 12},
+    "opener": {"max": 5, "cost": 40,  "growth": 2, "arrival_factors": [3.0, 2.5, 2.1, 1.75, 1.5]},
+    "luck":   {"max": 5, "cost": 100, "growth": 2, "bonus": 0.1}
+  }
+}

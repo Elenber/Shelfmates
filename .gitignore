@@ -1,0 +1,7 @@
+.godot/
+build/
+*.tmp
+# saves and leftovers of local test runs
+reports/user-save-*.json
+reports/*save*.json*
+reports/Godot/

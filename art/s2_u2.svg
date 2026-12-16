@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+<g stroke="#2b2038" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M28 19C20 3 43-4 53 12L39 9Q32 9 35 19Z" fill="#ff435d"/>
+  <rect x="12" y="15" width="40" height="41" rx="6" fill="#ff435d"/>
+  <rect x="17" y="35" width="30" height="19" rx="3" fill="#2b2038"/>
+  <rect x="7" y="15" width="50" height="21" rx="6" fill="#b0d7ef"/>
+  <rect x="15" y="18" width="34" height="16" rx="8" fill="#516289"/>
+  <circle cx="23" cy="26" r="5" fill="#fff9e7" stroke="none"/>
+  <circle cx="41" cy="26" r="5" fill="#fff9e7" stroke="none"/>
+  <ellipse cx="23" cy="26" rx="3.3" ry="4.6" fill="#2b2038" stroke="none"/>
+  <circle cx="22" cy="24.4" r="1.1" fill="#fff9e7" stroke="none"/>
+  <ellipse cx="41" cy="26" rx="3.3" ry="4.6" fill="#2b2038" stroke="none"/>
+  <circle cx="40" cy="24.4" r="1.1" fill="#fff9e7" stroke="none"/>
+  <rect x="36" y="41" width="14" height="10" rx="5" fill="#fff9e7"/>
+  <path d="M20 40H41Q41 55 31 55Q20 55 20 40Z" fill="#fff9e7"/>
+  <rect x="9" y="54" width="46" height="6" rx="3" fill="#516289"/>
+</g>
+</svg>

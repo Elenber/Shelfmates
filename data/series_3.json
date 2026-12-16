@@ -1,0 +1,217 @@
+{
+  "id": "s3",
+  "name": "Ночные пельмени",
+  "figures": [
+    {
+      "id": "s3_c1",
+      "name": "Соня-чтец",
+      "rarity": "common",
+      "sprite": "res://art/s3_c1.svg",
+      "forms": [
+        {
+          "name": "Хранитель сказок",
+          "sprite": "res://art/s3_c1_f2.svg"
+        },
+        {
+          "name": "Книжный дракон",
+          "sprite": "res://art/s3_c1_f3.svg"
+        }
+      ],
+      "role": "crumbs"
+    },
+    {
+      "id": "s3_c2",
+      "name": "Лунный рыбак",
+      "rarity": "common",
+      "sprite": "res://art/s3_c2.svg",
+      "forms": [
+        {
+          "name": "Ловец комет",
+          "sprite": "res://art/s3_c2_f2.svg"
+        },
+        {
+          "name": "Китовый капитан",
+          "sprite": "res://art/s3_c2_f3.svg"
+        }
+      ],
+      "role": "coins"
+    },
+    {
+      "id": "s3_c3",
+      "name": "Пышка-геймер",
+      "rarity": "common",
+      "sprite": "res://art/s3_c3.svg",
+      "forms": [
+        {
+          "name": "Пышка-чемпион",
+          "sprite": "res://art/s3_c3_f2.svg"
+        },
+        {
+          "name": "Пышка в мехе",
+          "sprite": "res://art/s3_c3_f3.svg"
+        }
+      ],
+      "role": "speed"
+    },
+    {
+      "id": "s3_c4",
+      "name": "Храп-диджей",
+      "rarity": "common",
+      "sprite": "res://art/s3_c4.svg",
+      "forms": [
+        {
+          "name": "Басовый храп",
+          "sprite": "res://art/s3_c4_f2.svg"
+        },
+        {
+          "name": "Гром небесный",
+          "sprite": "res://art/s3_c4_f3.svg"
+        }
+      ],
+      "role": "coins"
+    },
+    {
+      "id": "s3_c5",
+      "name": "Полуночный скейт",
+      "rarity": "common",
+      "sprite": "res://art/s3_c5.svg",
+      "forms": [
+        {
+          "name": "Мастер рампы",
+          "sprite": "res://art/s3_c5_f2.svg"
+        },
+        {
+          "name": "Сёрфер метеоров",
+          "sprite": "res://art/s3_c5_f3.svg"
+        }
+      ],
+      "role": "speed"
+    },
+    {
+      "id": "s3_c6",
+      "name": "Пельмень-йог",
+      "rarity": "common",
+      "sprite": "res://art/s3_c6.svg",
+      "forms": [
+        {
+          "name": "Гуру подушек",
+          "sprite": "res://art/s3_c6_f2.svg"
+        },
+        {
+          "name": "Лотос тишины",
+          "sprite": "res://art/s3_c6_f3.svg"
+        }
+      ],
+      "role": "gold"
+    },
+    {
+      "id": "s3_u1",
+      "name": "Астрофотограф",
+      "rarity": "uncommon",
+      "sprite": "res://art/s3_u1.svg",
+      "forms": [
+        {
+          "name": "Охотник за Луной",
+          "sprite": "res://art/s3_u1_f2.svg"
+        },
+        {
+          "name": "Орбита вспышек",
+          "sprite": "res://art/s3_u1_f3.svg"
+        }
+      ],
+      "role": "gold"
+    },
+    {
+      "id": "s3_u2",
+      "name": "Лунный вязун",
+      "rarity": "uncommon",
+      "sprite": "res://art/s3_u2.svg",
+      "forms": [
+        {
+          "name": "Мастер шарфов",
+          "sprite": "res://art/s3_u2_f2.svg"
+        },
+        {
+          "name": "Пряха радуги",
+          "sprite": "res://art/s3_u2_f3.svg"
+        }
+      ],
+      "role": "crumbs"
+    },
+    {
+      "id": "s3_u3",
+      "name": "Ловец светлячков",
+      "rarity": "uncommon",
+      "sprite": "res://art/s3_u3.svg",
+      "forms": [
+        {
+          "name": "Смотритель огней",
+          "sprite": "res://art/s3_u3_f2.svg"
+        },
+        {
+          "name": "Князь светлячков",
+          "sprite": "res://art/s3_u3_f3.svg"
+        }
+      ],
+      "role": "gold"
+    },
+    {
+      "id": "s3_u4",
+      "name": "Дремучий рокер",
+      "rarity": "uncommon",
+      "sprite": "res://art/s3_u4.svg",
+      "forms": [
+        {
+          "name": "Солист кошмаров",
+          "sprite": "res://art/s3_u4_f2.svg"
+        },
+        {
+          "name": "Рок вулкана",
+          "sprite": "res://art/s3_u4_f3.svg"
+        }
+      ],
+      "role": "coins"
+    },
+    {
+      "id": "s3_r1",
+      "name": "Художник снов",
+      "rarity": "rare",
+      "sprite": "res://art/s3_r1.svg",
+      "forms": [
+        {
+          "name": "Маляр заката",
+          "sprite": "res://art/s3_r1_f2.svg"
+        },
+        {
+          "name": "Творец небес",
+          "sprite": "res://art/s3_r1_f3.svg"
+        }
+      ],
+      "role": "crumbs"
+    },
+    {
+      "id": "s3_r2",
+      "name": "Звездочёт",
+      "rarity": "rare",
+      "sprite": "res://art/s3_r2.svg",
+      "forms": [
+        {
+          "name": "Маг телескопа",
+          "sprite": "res://art/s3_r2_f2.svg"
+        },
+        {
+          "name": "Владыка созвездий",
+          "sprite": "res://art/s3_r2_f3.svg"
+        }
+      ],
+      "role": "gold"
+    },
+    {
+      "id": "s3_s1",
+      "name": "Дирижёр затмений",
+      "rarity": "secret",
+      "sprite": "res://art/s3_s1.svg",
+      "role": "speed"
+    }
+  ]
+}
