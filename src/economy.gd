@@ -16,6 +16,10 @@ var first_day: String = ""
 var shop_day := ""
 var current_day := ""
 var capsules_today := 0
+var focus_end := 0.0
+var focus_minutes := 0
+var break_end := 0.0
+var focus_today := 0
 var crumbs: int = 0
 var hopper: int = 0
 var timer: float
@@ -248,6 +252,38 @@ func open_capsule() -> Dictionary:
 	hopper -= 1
 	return _open_capsule(odds(), false, golden_chance())
 
+func start_focus(minutes: int, now: float) -> void:
+	if float(minutes) not in _balance.focus.minutes or focus_end > 0 or break_end > 0:
+		return
+	focus_minutes = minutes
+	focus_end = now + minutes * 60
+
+func cancel_focus() -> void:
+	focus_end = 0.0
+	focus_minutes = 0
+
+func start_break(minutes: int, now: float) -> void:
+	if float(minutes) in _balance.focus.breaks and focus_end == 0 and break_end == 0:
+		break_end = now + minutes * 60
+
+func cancel_break() -> void:
+	break_end = 0.0
+
+func finish_focus(now: float) -> Dictionary:
+	var opened := []
+	if focus_end <= 0 or now < focus_end:
+		return {"capsules": 0, "opened": opened}
+	var count := mini(floori(float(focus_minutes) / _balance.focus.reward_per),
+		int(_balance.focus.daily_cap) - focus_today)
+	cancel_focus()
+	focus_today += count
+	for i in count:
+		if hopper < capacity():
+			hopper += 1
+		else:
+			opened.append(_open_capsule(odds(), is_series_complete(machine_series), golden_chance()))
+	return {"capsules": count, "opened": opened}
+
 func set_day(day: String) -> void:
 	current_day = day
 	if first_day.is_empty():
@@ -259,6 +295,7 @@ func set_day(day: String) -> void:
 	if previous == null or next == null or next > previous:
 		shop_day = day
 		capsules_today = 0
+		focus_today = 0
 
 func _day_number(day: String) -> Variant:
 	if day.is_valid_int():
@@ -669,6 +706,7 @@ func set_machine_series(i: int) -> bool:
 func to_dict() -> Dictionary:
 	# JSON numbers cannot preserve every bit of a 64-bit RNG state.
 	return {"tokens": tokens, "crumbs": crumbs, "hopper": hopper, "timer": timer,
+		"focus_end": focus_end, "focus_minutes": focus_minutes, "break_end": break_end, "focus_today": focus_today,
 		"first_day": first_day, "shop_day": shop_day, "capsules_today": capsules_today,
 		"crumb_fraction": crumb_fraction, "found_recipes": found_recipes.duplicate(),
 		"guest": guest.duplicate(), "guest_left": guest_left, "guests_served": guests_served,
@@ -726,6 +764,12 @@ func from_dict(state: Variant) -> void:
 	shop_day = d.shop_day if d.get("shop_day") is String else ""
 	current_day = shop_day
 	capsules_today = _count(d.get("capsules_today"), 40)
+	focus_today = _count(d.get("focus_today"), int(_balance.focus.daily_cap))
+	focus_end = maxf(0.0, _number(d.get("focus_end")))
+	focus_minutes = _count(d.get("focus_minutes"))
+	if focus_end == 0 or float(focus_minutes) not in _balance.focus.minutes:
+		cancel_focus()
+	break_end = maxf(0.0, _number(d.get("break_end"))) if focus_end == 0 else 0.0
 	series_index = _count(d.get("series_index"), _series.size() - 1)
 	machine_series = _count(_number(d.get("machine_series"), series_index), series_index)
 	crumbs = _count(d.get("crumbs"))

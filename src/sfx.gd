@@ -11,6 +11,7 @@ var _next := 0
 
 func _ready() -> void:
 	_streams = {
+		"chime": _make([[523.25, 523.25, 0.24], [783.99, 783.99, 0.65]], 9000.0),
 		"click": _make([[900.0, 500.0, 0.04]]),
 		"drop": _make([[220.0, 140.0, 0.07]]),
 		"pop": _make([[350.0, 900.0, 0.09]]),
@@ -35,7 +36,7 @@ func play(id: String) -> void:
 
 
 ## notes: [start_hz, end_hz, seconds]
-func _make(notes: Array) -> AudioStreamWAV:
+func _make(notes: Array, amplitude := 16000.0) -> AudioStreamWAV:
 	var data := PackedByteArray()
 	for note in notes:
 		var count := int(RATE * float(note[2]))
@@ -46,7 +47,7 @@ func _make(notes: Array) -> AudioStreamWAV:
 			var k := float(i) / count
 			phase += TAU * lerpf(note[0], note[1], k) / RATE
 			var env := minf(1.0, i / 60.0) * pow(1.0 - k, 1.6)
-			data.encode_s16(offset + i * 2, int(sin(phase) * env * 16000.0))
+			data.encode_s16(offset + i * 2, int(sin(phase) * env * amplitude))
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
 	wav.mix_rate = RATE

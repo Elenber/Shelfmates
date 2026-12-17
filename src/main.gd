@@ -61,9 +61,13 @@ var font: Font
 var save_path := "user://save.json"
 var settings_path := "user://settings.json"
 var log_path := "user://events.jsonl"
-var settings := {"scale": 0, "sound": true, "screen": -1, "placed": false, "x": 0, "y": 0}
+var settings := {"rest_reminders": true, "scale": 0, "sound": true, "screen": -1, "placed": false, "x": 0, "y": 0}
 
-var panel := ""  # "", "upgrades", "settings", "print", "shop", "level", "team", "insert"
+var panel := ""
+var rest_focus := 0  # Completed focus duration, or zero for an hourly reminder.
+var rest_reward := 0
+var active_seconds := 0.0
+var snoozed := false
 var team_series := 0
 var book := false
 var guest_announced := false
@@ -203,6 +207,8 @@ func _ready() -> void:
 
 	if demo:
 		_fill_demo()
+	else:
+		_update_focus(last_unix, 0.0)
 	if hints.preview != "":
 		toast_time = 0.0
 		drops = 0
@@ -361,6 +367,8 @@ func _load_settings() -> void:
 		var data: Variant = _read_json(settings_path)
 		if data is Dictionary:
 			settings.merge(data, true)
+			if not settings.rest_reminders is bool:
+				settings.rest_reminders = true
 
 
 func _save_settings() -> void:
@@ -485,6 +493,115 @@ func _update_day() -> void:
 	queue_redraw()
 
 
+func _reset_reminder() -> void:
+	active_seconds = 0.0
+	snoozed = false
+
+
+func _show_rest(minutes: int, capsules: int) -> void:
+	_reset_reminder()
+	rest_focus = minutes
+	rest_reward = capsules
+	if get_window().mode == Window.MODE_MINIMIZED:
+		get_window().mode = Window.MODE_WINDOWED
+	hits.clear()
+	panel = "rest"
+	panel_start = clock
+	queue_redraw()
+
+
+func _update_focus(now: float, passed: float) -> void:
+	if passed > 300.0:
+		_reset_reminder()
+	if eco.focus_end > 0:
+		if now >= eco.focus_end:
+			var minutes := eco.focus_minutes
+			var reward := eco.finish_focus(now)
+			_save()
+			event_log.event("focus_done", {"minutes": minutes, "capsules": reward.capsules})
+			for result in reward.opened:
+				_show_result(result, false)
+			drops += reward.capsules - reward.opened.size()
+			glow = 1.2
+			sfx.play("chime")
+			_show_rest(minutes, reward.capsules)
+	elif eco.break_end > 0:
+		if now >= eco.break_end:
+			_end_break(true)
+	elif settings.rest_reminders and panel != "rest" and passed <= 300.0:
+		active_seconds += maxf(0.0, passed)
+		var interval: float = balance.focus.snooze_minutes if snoozed else balance.focus.reminder_minutes
+		if active_seconds >= interval * 60:
+			_show_rest(0, 0)
+			event_log.event("rest_reminder")
+
+
+func _start_focus(minutes: int) -> void:
+	eco.start_focus(minutes, Time.get_unix_time_from_system())
+	_save()
+	event_log.event("focus_start", {"minutes": minutes})
+	panel = ""
+
+
+func _cancel_focus() -> void:
+	var now := Time.get_unix_time_from_system()
+	if now >= eco.focus_end:
+		_update_day()
+		_update_focus(now, 0.0)
+		return
+	var left := ceili(eco.focus_end - now)
+	eco.cancel_focus()
+	_save()
+	event_log.event("focus_cancel", {"left": left})
+	panel = ""
+
+
+func _break_minutes() -> int:
+	var index: int = balance.focus.minutes.find(float(rest_focus)) if rest_focus else 0
+	return int(balance.focus.breaks[index])
+
+
+func _start_break() -> void:
+	var minutes := _break_minutes()
+	eco.start_break(minutes, Time.get_unix_time_from_system())
+	_save()
+	event_log.event("break_start", {"minutes": minutes, "source": "focus" if rest_focus else "reminder"})
+	panel = ""
+
+
+func _end_break(finished := false) -> void:
+	eco.cancel_break()
+	_reset_reminder()
+	_save()
+	event_log.event("break_done")
+	if panel == "focus":
+		panel = ""
+		hits.clear()
+	if finished:
+		if get_window().mode == Window.MODE_MINIMIZED:
+			get_window().mode = Window.MODE_WINDOWED
+		sfx.play("chime")
+		var message := "Перерыв окончен. Снова за дело?"
+		if panel in ["level", "print", "insert"] or (panel == "" and not reveal.is_empty()):
+			team_messages.push_front(message)
+		else:
+			_say(message, 4.0)
+	queue_redraw()
+
+
+func _snooze() -> void:
+	snoozed = true
+	active_seconds = 0.0
+	panel = ""
+	event_log.event("rest_snooze")
+
+
+func _toggle_reminders() -> void:
+	settings.rest_reminders = not settings.rest_reminders
+	_reset_reminder()
+	_save_settings()
+
+
 func _process(delta: float) -> void:
 	clock += delta
 	if anim_demo:
@@ -504,6 +621,7 @@ func _process(delta: float) -> void:
 		for result in step.opened:
 			_show_result(result, false)
 
+	_update_focus(now, passed)
 	if open_queue > 0 and not (reveal.get("merged", false) or reveal.get("golden", false)):
 		queue_wait -= delta
 		if queue_wait <= 0.0:
@@ -518,7 +636,7 @@ func _process(delta: float) -> void:
 			_merge(id)
 			if eco.can_merge(id):
 				merge_queue.append(id)
-	if drops > 0:
+	if drops > 0 and panel != "rest":
 		drop_wait -= delta
 		if drop_wait <= 0.0:
 			drop_wait = 0.07
@@ -561,7 +679,7 @@ func _process(delta: float) -> void:
 	# Reduce wakeups between interactions, including during small shelf gestures.
 	# Leave movie capture and both action queues at their original cadence.
 	if not anim_demo and normal_fps > 15:
-		var active := moving or dragging or open_queue > 0 or not merge_queue.is_empty() or drops > 0
+		var active := moving or dragging or open_queue > 0 or not merge_queue.is_empty() or (drops > 0 and panel != "rest")
 		var fps := normal_fps if active else 15
 		if Engine.max_fps != fps:
 			Engine.max_fps = fps
@@ -1073,6 +1191,10 @@ func _draw() -> void:
 		_draw_upgrades()
 	elif panel == "settings":
 		_draw_settings()
+	elif panel == "focus":
+		_draw_focus()
+	elif panel == "rest":
+		_draw_rest()
 	elif panel == "level":
 		_draw_level()
 	elif panel == "team":
@@ -1359,13 +1481,21 @@ func _draw_shelf() -> void:
 
 func _draw_hud() -> void:
 	_box(Rect2(118, 136, 360, 22), _theme_color(true), 7.0)
-	draw_circle(Vector2(127, 147), 5, GOLD)
-	_text(Vector2(135, 151), _short(eco.tokens), 9)
+	draw_circle(Vector2(125, 147), 4, GOLD)
+	_fit(Vector2(131, 150), _short(eco.tokens), 26, 9)
 	var income := eco.income_per_minute()
 	var rate := ("+%s/мин" if income < 1000 else "%s/мин") % _short(income)
-	_text(Vector2(171, 151), rate, 8, Color("c9f2c7"))
-	draw_colored_polygon(PackedVector2Array([Vector2(221, 142), Vector2(226, 147), Vector2(221, 152), Vector2(216, 147)]), Color("4ecdc4"))
-	_text(Vector2(229, 151), _short(eco.crumbs), 8)
+	_fit(Vector2(159, 150), rate, 33, 8, Color("c9f2c7"))
+	draw_colored_polygon(PackedVector2Array([Vector2(198, 143), Vector2(202, 147), Vector2(198, 151), Vector2(194, 147)]), Color("4ecdc4"))
+	_fit(Vector2(204, 150), _short(eco.crumbs), 21, 8)
+	var timer := Rect2(227, 138, 31, 18)
+	var running := eco.focus_end > 0 or eco.break_end > 0
+	_button(timer, _remaining() if running else "", _toggle_panel.bind("focus"),
+		ACCENT if eco.focus_end > 0 else (Color("2f9e44") if running else PANEL), 9)
+	if not running:
+		var center := Vector2(242, 147)
+		draw_circle(center, 5.5, PAPER, false, 1.5, true)
+		draw_polyline([center + Vector2(0, -4), center, center + Vector2(3, 1)], PAPER, 1.5, true)
 	var affordable := hints.affordable(eco)
 	var ready_guest := eco.can_serve()
 	_button(TEAM_BUTTON, "Команда●" if ready_guest else "Команда",
@@ -1411,6 +1541,74 @@ func _draw_upgrades() -> void:
 			_button(Rect2(364, y + 2, 100, 19), "купить · %s" % _short(cost), _buy.bind(key), ACCENT if cost <= eco.tokens else Color("7a6f96"), 10)
 
 
+func _remaining() -> String:
+	return _clock(maxf(0.0, maxf(eco.focus_end, eco.break_end) - last_unix))
+
+
+func _center_line(y: float, label: String, size: int, color := PAPER) -> void:
+	_text(Vector2(16, y), label, _fit_size(label, 448, size), color, 448, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _draw_focus() -> void:
+	_box(Rect2(1, 1, 478, 158), PANEL_DARK, 10.0, 3.0)
+	_text(Vector2(14, 20), "Фокус", 14, GOLD)
+	_button(Rect2(452, 6, 20, 18), "×", _toggle_panel.bind("focus"), PANEL, 12)
+	if eco.focus_end > 0:
+		_center_line(58, _remaining(), 34)
+		var progress := clampf(1.0 - (eco.focus_end - last_unix) / (eco.focus_minutes * 60), 0.0, 1.0)
+		_box(Rect2(110, 70, 260, 10), PANEL, 5.0)
+		draw_rect(Rect2(113, 73, 254 * progress, 4), ACCENT)
+		_button(Rect2(172, 94, 136, 26), "Прервать", _cancel_focus, ACCENT, 12)
+		_center_line(140, "Прерванный фокус не даёт капсулу", 11)
+	elif eco.break_end > 0:
+		_center_line(60, _remaining(), 34, Color("9fe7a8"))
+		_center_line(86, "Встаньте, разомнитесь, посмотрите вдаль", 13)
+		_draw_buddies()
+		_button(Rect2(153, 105, 174, 28), "Закончить перерыв", _end_break, Color("2f9e44"), 12)
+	else:
+		for i in balance.focus.minutes.size():
+			var minutes := int(balance.focus.minutes[i])
+			_button(Rect2(96 + i * 150, 46, 138, 36), "%d мин" % minutes, _start_focus.bind(minutes), ACCENT, 15)
+		_center_line(113, "Каждые %d минут фокуса — капсула. Сегодня: %d из %d" % [
+			balance.focus.reward_per, eco.focus_today, balance.focus.daily_cap], 12)
+
+
+## Two figures from the shelf stretch along with the player.
+func _draw_buddies() -> void:
+	var ids: Array = walkers.ids.duplicate()
+	for id in eco.owned:
+		if ids.size() >= 2:
+			break
+		if id not in ids:
+			ids.append(id)
+	for i in mini(ids.size(), 2):
+		var phase := clock * 3.0 + i * PI
+		var stretch := 0.5 + 0.5 * sin(phase)
+		var size := Vector2(40 - 4 * stretch, 40 + 10 * stretch)
+		var foot := Vector2(44 if i == 0 else 436, 150)
+		draw_texture_rect(_sprite(ids[i]), Rect2(foot - Vector2(size.x / 2.0, size.y), size), false)
+
+
+func _draw_rest() -> void:
+	_box(Rect2(1, 1, 478, 158), PANEL_DARK, 10.0, 3.0)
+	_button(Rect2(452, 6, 20, 18), "×", _toggle_panel.bind("rest"), PANEL, 12)
+	_draw_buddies()
+	var minutes := _break_minutes()
+	if rest_focus:
+		var bonus := "+%d %s" % [rest_reward, "капсула" if rest_reward == 1 else "капсулы"]
+		if rest_reward == 0:
+			bonus = "Дневной лимит достигнут"
+		_center_line(46, "Фокус %d мин завершён! %s" % [rest_focus, bonus], 17, GOLD)
+		_center_line(74, "Пора отдохнуть %d минут" % minutes, 14)
+	else:
+		_center_line(46, "Вы за компьютером уже час.", 17, GOLD)
+		_center_line(74, "Разомнитесь?", 14)
+	_button(Rect2(90, 96, 144, 30), "Отдохнуть" if rest_focus else "Перерыв %d мин" % minutes,
+		_start_break, Color("2f9e44"), 13)
+	_button(Rect2(246, 96, 144, 30), "Ещё фокус" if rest_focus else "Позже",
+		_start_focus.bind(rest_focus) if rest_focus else _snooze, PANEL, 13)
+
+
 func _draw_settings() -> void:
 	_box(Rect2(1, 1, 478, 158), PANEL_DARK, 10.0, 3.0)
 	_text(Vector2(14, 20), "Настройки", 14, GOLD)
@@ -1421,6 +1619,7 @@ func _draw_settings() -> void:
 	_text(Vector2(14, 84), "Это прототип. Игра пишет журнал действий в файл events.jsonl", 10)
 	_text(Vector2(14, 100), "(без личных данных). Пришлите его разработчику.", 10)
 	_button(Rect2(14, 112, 140, 24), "Открыть папку", _open_log_folder, ACCENT)
+	_button(Rect2(326, 112, 140, 24), "Отдых: %s" % ("вкл" if settings.rest_reminders else "выкл"), _toggle_reminders, PANEL)
 
 
 func _level_bar(rect: Rect2) -> void:
@@ -1848,6 +2047,27 @@ func _fill_demo() -> void:
 	if anim_demo:
 		drops = 0
 		eco.timer = 4.0
+		return
+	eco.cancel_focus()
+	eco.cancel_break()
+	if demo_panel in ["focus", "focus_running", "focus_button", "focus_break", "rest_done", "rest_hour"]:
+		drops = 0
+		eco.focus_today = 0
+		panel = "focus"
+		if demo_panel in ["focus_running", "focus_button"]:
+			eco.start_focus(25, last_unix - 378)
+			if demo_panel == "focus_button":
+				panel = ""
+		elif demo_panel == "focus_break":
+			eco.start_break(5, last_unix - 42)
+		elif demo_panel == "rest_done":
+			eco.start_focus(25, last_unix - 1500)
+			var reward := eco.finish_focus(last_unix)
+			glow = 1.2
+			drops = reward.capsules
+			_show_rest(25, reward.capsules)
+		elif demo_panel == "rest_hour":
+			_show_rest(0, 0)
 		return
 	if demo_panel.begins_with("card_"):
 		var id: String = list[11].id if demo_panel == "card_new" else list[7].id
