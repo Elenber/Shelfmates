@@ -8,6 +8,11 @@ const Hints = preload("res://src/hints.gd")
 const Sfx = preload("res://src/sfx.gd")
 const Walkers = preload("res://src/walkers.gd")
 
+const CARD := Rect2(122, 2, 166, 58)
+const CARD_CENTER := Vector2(148, 31)
+const SKILL := {"coins": "В команде: +жетоны", "speed": "В команде: капсулы чаще",
+	"crumbs": "В команде: +крошки", "gold": "В команде: шанс золотой"}
+const RARITY_NAME := {"common": "Обычная", "uncommon": "Необычная", "rare": "Редкая", "secret": "Секретная"}
 const HINT_BOX := Rect2(122, 2, 166, 28)
 const HINT_CLOSE := Rect2(268, 4, 18, 20)
 const OPEN_ALL := Rect2(208, 64, 77, 16)
@@ -58,11 +63,12 @@ var settings_path := "user://settings.json"
 var log_path := "user://events.jsonl"
 var settings := {"scale": 0, "sound": true, "screen": -1, "placed": false, "x": 0, "y": 0}
 
-var panel := ""  # "", "upgrades", "settings", "print", "shop", "level", "team"
+var panel := ""  # "", "upgrades", "settings", "print", "shop", "level", "team", "insert"
 var team_series := 0
 var book := false
 var guest_announced := false
 var team_messages: Array[String] = []
+var first_insert_pending := false
 var print_id := ""
 var shown_series := 0
 var hits: Array = []  # [Rect2, Callable], rebuilt on every draw
@@ -179,6 +185,11 @@ func _ready() -> void:
 		eco.from_dict(saved.state)
 		guest_announced = not eco.guest.is_empty()
 		_come_back(maxf(0.0, last_unix - float(saved.saved_at)))
+	if not demo:
+		var migrate := not settings.get("inserts") is Array
+		settings.inserts = Hints.shown_inserts(settings, not saved.is_empty(), eco.series_index)
+		if migrate:
+			_save_settings()
 	_update_day()
 	var gift := eco.grant_starter()
 	if gift > 0:
@@ -338,7 +349,8 @@ func _load_data() -> void:
 			for form in f.get("forms", []):
 				names.append(form.name)
 				textures.append(_texture(form.sprite))
-			figures[f.id] = {"names": names, "textures": textures, "rarity": f.rarity, "series": i - 1}
+			figures[f.id] = {"names": names, "textures": textures, "rarity": f.rarity, "series": i - 1,
+				"about": f.get("about", "")}
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
 
@@ -533,6 +545,8 @@ func _process(delta: float) -> void:
 		queue_redraw()
 	_team_news()
 	var moving := _animate(delta)
+	if first_insert_pending and panel == "" and reveal.is_empty():
+		_show_insert()
 	if panel == "" and reveal.is_empty() and toast_time <= 0.0:
 		_announce_level()
 	if panel == "" and reveal.is_empty() and toast_time <= 0.0:
@@ -604,7 +618,7 @@ func _animate(delta: float) -> bool:
 		if panel == "" or not reveal.get("golden", false):
 			reveal.time += delta
 			if reveal.has("burst") and reveal.time >= 0.2:
-				_burst(Vector2(205, 42), RARITY[figures[reveal.id].rarity], reveal.burst)
+				_burst(CARD_CENTER, RARITY[figures[reveal.id].rarity], reveal.burst)
 				reveal.erase("burst")
 			if reveal.time > reveal.life:
 				reveal = {}
@@ -724,6 +738,8 @@ func _open_all() -> void:
 
 
 func _show_result(result: Dictionary, manual: bool, batch := false) -> void:
+	if not demo and eco.series_index == 0 and 0 not in settings.inserts:
+		first_insert_pending = true
 	if hints.empty_after_open(eco.hopper):
 		_finish_hint("open_all")
 	if result.is_new or result.get("golden", false):
@@ -732,12 +748,15 @@ func _show_result(result: Dictionary, manual: bool, batch := false) -> void:
 	var fancy := rarity == "rare" or rarity == "secret"
 	# the card of a merge matters more than an auto-opened capsule
 	if reveal.is_empty() or not (reveal.get("golden", false) or (reveal.get("merged", false) and not manual)):
+		var life := 1.6 if manual else 1.0
+		if manual and not batch:
+			life = 3.0 if result.is_new else 2.0
 		reveal = {"id": result.id, "new": result.is_new, "crumbs": result.crumbs, "time": 0.0,
-			"life": 1.6 if manual else 1.0, "merged": false, "batch": batch}
+			"life": life, "merged": false, "batch": batch}
 		if not batch and not result.get("golden", false):
 			reveal.burst = 36 if fancy else 8
 		else:
-			_burst(Vector2(205, 42), RARITY[rarity], 36 if fancy else 8)
+			_burst(CARD_CENTER, RARITY[rarity], 36 if fancy else 8)
 	sfx.play("rare" if fancy and result.is_new else ("new" if result.is_new else "pop"))
 	if rarity == "secret":
 		glow = 1.2
@@ -780,7 +799,7 @@ func _merge(id: String) -> void:
 	var rarity: String = figures[id].rarity
 	panel = ""
 	reveal = {"id": id, "new": true, "crumbs": 0, "time": 0.0, "life": 2.0, "merged": true}
-	_burst(Vector2(205, 36), GOLD, 30)
+	_burst(CARD_CENTER, GOLD, 30)
 	sfx.play("rare")
 	if _form(id) == 3:
 		glow = 1.0
@@ -824,7 +843,7 @@ func _choose_series(step: int) -> void:
 func _announce_gold(id: String) -> void:
 	walkers.sync(eco.walker_ids())
 	reveal = {"id": id, "new": true, "crumbs": 0, "time": 0.0, "life": 2.2, "merged": false, "golden": true}
-	_burst(Vector2(205, 36), GOLD, 40)
+	_burst(CARD_CENTER, GOLD, 40)
 	glow = 1.2
 	sfx.play("rare")
 	event_log.event("figure_golden", {"series": figures[id].series + 1, "rarity": figures[id].rarity})
@@ -888,14 +907,27 @@ func _next_series() -> void:
 		_flush_merges()
 		sfx.play("rare")
 		_burst(Vector2(385, 80), GOLD, 40)
-		_say("Новая серия: " + series[shown_series].name, 3.0)
 		_save()
+		if shown_series not in settings.get("inserts", []):
+			_show_insert()
+
+
+func _show_insert() -> void:
+	first_insert_pending = false
+	panel = "insert"
+	panel_start = clock
+	if not demo and shown_series not in settings.inserts:
+		settings.inserts.append(shown_series)
+		_save_settings()
+	event_log.event("insert_shown", {"series": shown_series + 1})
 
 
 func _press_figure(id: String) -> void:
 	print_id = id
 	panel_start = clock
 	panel = "print"
+	_finish_hint("card")
+	event_log.event("figure_card", {"series": figures[id].series + 1, "owned": eco.owned.has(id)})
 
 
 func _toggle_walker(id: String) -> void:
@@ -999,6 +1031,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event_log.active(Time.get_unix_time_from_system()):
 		settings.last_active = event_log.last_active
 		_save_settings()
+	if panel == "" and not reveal.is_empty() and CARD.has_point(event.position):
+		reveal = {}
+		queue_redraw()
+		return
 	if hint != "" and HINT_CLOSE.has_point(event.position):
 		_finish_hint(hint, true)
 		_apply_shape()
@@ -1043,9 +1079,12 @@ func _draw() -> void:
 		_draw_team()
 	elif panel == "shop":
 		_draw_shop()
+	elif panel == "insert":
+		_draw_insert()
 	else:
 		_draw_machine()
-		_draw_tray()
+		if panel != "print":
+			_draw_tray()
 		_draw_shelf()
 		_draw_hud()
 		if panel == "print":
@@ -1054,7 +1093,7 @@ func _draw() -> void:
 	panel_offset = Vector2.ZERO
 	draw_set_transform(Vector2.ZERO)
 	_draw_effects()
-	if hint != "":
+	if hint != "" and panel == "" and reveal.is_empty():
 		_draw_hint()
 
 
@@ -1068,8 +1107,8 @@ func _merge_button() -> Rect2:
 
 func _draw_hint() -> void:
 	_box(HINT_BOX, PANEL_DARK, 6)
-	_text(Vector2(128, 14), Hints.TEXT[hint][0], 9)
-	_text(Vector2(128, 25), Hints.TEXT[hint][1], 9)
+	_fit(Vector2(128, 14), Hints.TEXT[hint][0], 138, 9)
+	_fit(Vector2(128, 25), Hints.TEXT[hint][1], 138, 9)
 	_text(Vector2(268, 18), "×", 12, GOLD, 18, HORIZONTAL_ALIGNMENT_CENTER)
 	var target := Rect2()
 	match hint:
@@ -1079,6 +1118,7 @@ func _draw_hint() -> void:
 			target = Rect2(121, 130 - rows * 17, mini(count, 8) * 17.5 + (rows - 1) * 6, rows * 17)
 		"open_all": target = OPEN_ALL
 		"crank": target = Rect2(36, 102, 48, 48)
+		"card": target = Rect2(295, 51, 180, 64)
 		"team": target = TEAM_BUTTON
 		"away": target = MINIMIZE
 		"upgrade": target = UPGRADE_BUTTON
@@ -1106,13 +1146,23 @@ func _box(rect: Rect2, color: Color, radius := 8.0, border := 2.0) -> void:
 	style.bg_color = color
 	style.set_corner_radius_all(int(radius))
 	style.set_border_width_all(int(border))
-	style.border_color = INK
+	style.border_color = Color(INK, color.a)
 	draw_style_box(style, rect)
 
 
 func _text(at: Vector2, text: String, size := 11, color := PAPER, width := -1.0, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
-	draw_string_outline(font, at, text, align, width, size, 4, INK)
+	draw_string_outline(font, at, text, align, width, size, 4, Color(INK, color.a))
 	draw_string(font, at, text, align, width, size, color)
+
+
+func _fit_size(text: String, width: float, size: int) -> int:
+	while size > 1 and font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > width:
+		size -= 1
+	return size
+
+
+func _fit(at: Vector2, text: String, width: float, size := 10, color := PAPER) -> void:
+	_text(at, text, _fit_size(text, width, size), color)
 
 
 func _button(rect: Rect2, label: String, action: Callable, color := ACCENT, size := 11) -> void:
@@ -1265,6 +1315,7 @@ func _draw_shelf() -> void:
 	if shape_mode == 0 and walkers.caption != "":
 		title = _name(walkers.caption) + " · " + ROLE[eco.team.figures[walkers.caption].role]
 	_text(Vector2(309, 46), title, 9, PAPER, 151, HORIZONTAL_ALIGNMENT_CENTER)
+	hits.append([Rect2(309, 34, 151, 16), _show_insert])
 	if shown_series > 0:
 		_button(Rect2(295, 35, 14, 14), "‹", _choose_series.bind(-1), PANEL_DARK)
 	if shown_series < eco.series_index:
@@ -1555,44 +1606,93 @@ func _draw_shop() -> void:
 		Color("b8860b") if eco.can_buy_golden() else Color("6a6080"), 10)
 
 
+func _draw_insert() -> void:
+	var data: Dictionary = series[shown_series]
+	_box(Rect2(1, 1, 478, 158), PANEL_DARK, 10.0, 3.0)
+	_fit(Vector2(14, 20), "Набор %d · %s" % [shown_series + 1, data.name], 430, 14, GOLD)
+	_button(Rect2(452, 6, 20, 18), "×", _toggle_panel.bind("insert"), PANEL, 12)
+	var counts := {"common": 0, "uncommon": 0, "rare": 0, "secret": 0}
+	for i in data.figures.size():
+		var f: Dictionary = data.figures[i]
+		counts[f.rarity] += 1
+		var at := Vector2(14 + 35 * i, 27)
+		_box(Rect2(at, Vector2(32, 33)), PANEL, 5)
+		draw_rect(Rect2(at + Vector2(4, 28), Vector2(24, 3)), RARITY[f.rarity])
+		var owned := eco.owned.has(f.id)
+		if not owned and f.rarity == "secret":
+			_text(at + Vector2(0, 22), "?", 16, GOLD, 32, HORIZONTAL_ALIGNMENT_CENTER)
+		else:
+			draw_texture_rect(_sprite(f.id), Rect2(at + Vector2(3, 2), Vector2(26, 26)), false, Color.WHITE if owned else INK)
+	var summary := "%s: %s, %s, %s и %s" % [
+		Hints.counted(data.figures.size(), "фигурка", "фигурки", "фигурок"),
+		Hints.counted(counts.common, "обычная", "обычных", "обычных"),
+		Hints.counted(counts.uncommon, "необычная", "необычных", "необычных"),
+		Hints.counted(counts.rare, "редкая", "редких", "редких"),
+		Hints.counted(counts.secret, "секретная", "секретных", "секретных")]
+	var reward := "Соберите всех: доход +%d%%" % roundi(balance.series_bonus * 100)
+	if shown_series + 1 < series.size():
+		reward += " и следующий набор"
+	_fit(Vector2(14, 74), summary, 452)
+	_fit(Vector2(14, 89), "Каждая новая приносит жетоны в минуту. Повторы дают крошки на печать.", 452)
+	_fit(Vector2(14, 104), "Три копии объединяются в ступень выше: доход больше.", 452)
+	_fit(Vector2(14, 119), reward + ".", 452, 10, GOLD)
+	_button(Rect2(178, 127, 124, 24), "Понятно", _toggle_panel.bind("insert"))
+
+
 func _draw_print() -> void:
 	var id := print_id
-	var rect := Rect2(122, 2, 164, 58)
+	var rect := Rect2(122, 2, 166, 128)
 	_box(rect, PANEL_DARK)
 	var rarity: String = figures[id].rarity
 	var owned := eco.owned.has(id)
-	if owned:
-		_button(Rect2(288, 5, 64, 22), "Убрать" if id in walkers.ids else "В команду", _toggle_walker.bind(id), PANEL, 10)
-		var bob := 1.7 * sin((clock - panel_start) * 4.0)
-		draw_texture_rect(_sprite(id), Rect2(126, 6 + bob, 24, 24), false)
 	var role: String = eco.team.figures[id].role
-	_box(Rect2(354, 5, 64, 22), PANEL_DARK)
-	_text(Vector2(354, 20), ROLE[role], 10, ROLE_COLOR[role], 64, HORIZONTAL_ALIGNMENT_CENTER)
-	var x := 152 if owned else 128
-	_text(Vector2(x, 16), _name(id) if owned else "Ещё не найдена", 10, RARITY[rarity])
+	var bob := 1.7 * sin((clock - panel_start) * 4.0) if owned else 0.0
+	draw_texture_rect(_sprite(id), Rect2(127, 7 + bob, 28, 28), false, Color.WHITE if owned else INK)
+	_fit(Vector2(158, 17), _name(id) if owned else "Ещё не найдена", 103, 10, RARITY[rarity])
 	_button(Rect2(264, 5, 18, 15), "×", _toggle_panel.bind("print"), PANEL, 11)
-	var line := ""
+	_fit(Vector2(158, 31), "%s · %s" % [RARITY_NAME[rarity], series[figures[id].series].name], 124, 9)
+	# The character line is kept for the figure in hand; a missing one stays a mystery.
+	var about: String = figures[id].about if owned else ""
+	var top := 43
+	if about != "":
+		_fit(Vector2(128, 43), about, 154, 9, Color("cbc2df"))
+		top = 55
+	_fit(Vector2(128, top), SKILL[role], 154, 10, ROLE_COLOR[role])
 	if owned:
-		var target := eco.merge_target(id)
-		line = "%d/мин" % _rate(id)
+		var line := "Ступень %d/3" % _form(id)
 		if rarity != "secret":
-			var have := eco.copies_of(id)
-			var progress := line
-			if target > 0:
-				progress = "копий %d, хватает" % have if have >= target else "копий %d/%d" % [have, target]
-			line = "%d/3 · %s" % [_form(id), progress]
-	_text(Vector2(x, 29), line, 9)
-	var button := Rect2(128, 35, 152, 21)
+			var target := eco.merge_target(id)
+			line += " · копий %d/%d" % [eco.copies_of(id), target if target > 0 else balance.merge_costs.back()]
+		_fit(Vector2(128, top + 12), line + " · %d ж./мин" % _rate(id), 154, 9)
+		_button(Rect2(128, 84, 154, 18), "Убрать из команды" if id in walkers.ids else "В команду",
+			_toggle_walker.bind(id), PANEL, 10)
+	var combos: Array[String] = []
+	for recipe in Economy.Team.recipes:
+		if id in recipe.members:
+			combos.append(recipe.name if eco.found_recipes.has(recipe.id) else "?")
+	if not combos.is_empty():
+		var y := 79 if about != "" else (67 if owned else 58)
+		var names := "Сочетания: " + ", ".join(combos)
+		if about == "" and combos.size() > 1 and _fit_size(names, 154, 9) < 8:
+			_fit(Vector2(128, y), "Сочетания: " + combos[0] + ",", 154, 9)
+			_fit(Vector2(128, y + 11), ", ".join(combos.slice(1)), 154, 9)
+		else:
+			if _fit_size(names, 154, 9) < 8:
+				names = "Сочетания: %s и ещё %d" % [combos[0], combos.size() - 1]
+			_fit(Vector2(128, y), names, 154, 9)
+	var button := Rect2(128, 104, 154, 21)
 	if eco.can_merge(id):
 		_button(button, "Объединить", _merge.bind(id), Color("2f9e44"), 10)
 	elif not owned and rarity == "secret" and not eco.is_series_complete(figures[id].series):
-		_text(Vector2(128, 49), "Сначала соберите 12", 10)
+		_text(Vector2(128, 118), "Сначала соберите 12", 10)
 	elif owned and not eco.is_golden(id) and (rarity == "secret" or eco.copies_of(id) >= int(balance.merge_costs[1])):
-		_button(button, "Позолотить: %s крошки (есть %s)" % [_short(eco.gild_cost(id)), _short(eco.crumbs)],
-			_gild.bind(id), Color("b8860b") if eco.can_gild(id) else Color("7a6f96"), 9)
+		var label := "Позолотить: %s (есть %s)" % [Hints.crumbs(eco.gild_cost(id)), _short(eco.crumbs)]
+		_button(button, label, _gild.bind(id), Color("b8860b") if eco.can_gild(id) else Color("7a6f96"),
+			_fit_size(label, button.size.x - 6, 9))
 	elif not owned or (rarity != "secret" and eco.merge_target(id) > 0):
-		var label := "%s: %d крошки (есть %d)" % ["Копия" if owned else "Печать", eco.print_cost(id), eco.crumbs]
-		_button(button, label, _print_figure, ACCENT if eco.can_print(id) else Color("7a6f96"), 9)
+		var label := "%s: %s (есть %s)" % ["Копия" if owned else "Печать", Hints.crumbs(eco.print_cost(id)), _short(eco.crumbs)]
+		_button(button, label, _print_figure, ACCENT if eco.can_print(id) else Color("7a6f96"),
+			_fit_size(label, button.size.x - 6, 9))
 
 
 func _draw_shell(at: Vector2, color: Color, t: float) -> void:
@@ -1605,7 +1705,7 @@ func _draw_shell(at: Vector2, color: Color, t: float) -> void:
 	if t >= 1.0:
 		return
 	for side in [-1.0, 1.0]:
-		var offset := Vector2(side * 53 * t, side * 12 * t + 12 * t * t)
+		var offset := Vector2(side * 36 * t, side * 12 * t + 12 * t * t)
 		draw_set_transform(at + offset, side * t * 2.6, Vector2.ONE * (1.0 - t * t))
 		var half := PackedVector2Array()
 		for i in 17:
@@ -1625,45 +1725,80 @@ func _draw_effects() -> void:
 		var t: float = reveal.time
 		var id: String = reveal.id
 		var size := 0.0
-		var at := Vector2(205, 34)
+		var at := CARD_CENTER
 		var merged: bool = reveal.get("merged", false)
 		if merged:
 			var rush := clampf(t / 0.35, 0.0, 1.0)
 			if t < 0.35:
 				var old := _sprite(id, _form(id) - 1)
 				for side in [-1.0, 0.0, 1.0]:
-					var from := at + Vector2(side * 62.0 * (1.0 - rush), 0)
-					draw_texture_rect(old, Rect2(from - Vector2(16, 16), Vector2(32, 32)), false)
+					var from := at + Vector2(side * 38.0 * (1.0 - rush), 0)
+					draw_texture_rect(old, Rect2(from - Vector2(14, 14), Vector2(28, 28)), false)
 			var grow := clampf((t - 0.35) / 0.18, 0.0, 1.0)
-			size = 48.0 * (grow + 0.3 * sin(grow * PI))
+			size = 40.0 * (grow + 0.3 * sin(grow * PI))
 		else:
 			var batch: bool = reveal.get("batch", false)
 			if not reveal.get("golden", false):
 				t -= 0.0 if batch else 0.2
 				_draw_shell(at, RARITY[figures[id].rarity], t / (0.18 if batch else 0.38))
 			var left := 1.0 - clampf(t / (0.14 if batch else 0.3), 0.0, 1.0)
-			size = 44.0 * (1.0 + left * left * (2.4 - 3.4 * left))
+			size = 40.0 * (1.0 + left * left * (2.4 - 3.4 * left))
 		if t > 0.0 and (size > 0.0 or merged):
-			_draw_reveal(id, at, size, merged)
+			var landed := 0.53 if merged else (0.14 if reveal.get("batch", false) else 0.3)
+			_draw_reveal(id, at, size, merged, clampf((t - landed) / 0.15, 0.0, 1.0))
 	_draw_particles()
 
 
-func _draw_reveal(id: String, at: Vector2, size: float, merged: bool) -> void:
+func _draw_reveal(id: String, at: Vector2, size: float, merged: bool, alpha: float) -> void:
+	if alpha > 0.0:
+		_box(CARD, Color(PANEL_DARK, alpha))
 	if size > 0.0:
 		draw_texture_rect(_sprite(id), Rect2(at - Vector2(size, size) / 2.0, Vector2(size, size)), false)
-	var caption: String = _name(id)
-	if not reveal.new:
-		caption += "  +%d крошки" % int(reveal.crumbs)
-	_text(Vector2(105, 61), caption, 10, RARITY[figures[id].rarity], 200, HORIZONTAL_ALIGNMENT_CENTER)
-	if reveal.new:
-		_text(Vector2(232, 22), "ЗОЛОТАЯ!" if reveal.get("golden", false) else ("СТУПЕНЬ %d!" % _form(id) if merged else "НОВАЯ!"), 11, GOLD)
+	if alpha <= 0.0:
+		return
+	var rarity: String = figures[id].rarity
+	var role: String = eco.team.figures[id].role
+	var found := 0
+	var total := 0
+	for f in series[figures[id].series].figures:
+		if f.rarity == "secret":
+			continue
+		total += 1
+		if eco.owned.has(f.id):
+			found += 1
+	var badge := ""
+	var line := ""
+	if reveal.get("golden", false):
+		badge = "ЗОЛОТАЯ!"
+		line = "Блестящая: жетонов ×%d" % balance.golden_income
+	elif merged:
+		badge = "СТУПЕНЬ %d!" % _form(id)
+		line = "Ступень %d/3 · %d ж./мин" % [_form(id), _rate(id)]
+	elif reveal.new:
+		badge = "НОВАЯ!"
+		line = "+%d ж./мин на полке" % _rate(id)
+	else:
+		line = "Повтор: +%s на печать" % Hints.crumbs(reveal.crumbs)
+	if badge != "":
+		# A sticker under the figure keeps the whole line for the name.
+		var badge_size := _fit_size(badge, 42, 8)
+		var badge_width := font.get_string_size(badge, HORIZONTAL_ALIGNMENT_LEFT, -1, badge_size).x + 6
+		var sticker := Color("b8860b") if reveal.get("golden", false) else (Color("2f9e44") if merged else ACCENT)
+		_box(Rect2(at.x - badge_width / 2.0, 46, badge_width, 13), Color(sticker, alpha), 4.0, 1.0)
+		_text(Vector2(at.x - badge_width / 2.0, 56), badge, badge_size, Color(PAPER, alpha), badge_width, HORIZONTAL_ALIGNMENT_CENTER)
+	_fit(Vector2(172, 14), _name(id), 112, 10, Color(RARITY[rarity], alpha))
+	# The shelf counts the secret apart from the twelve, so it gets no counter of its own.
+	var place := "%d/%d" % [found, total] if rarity != "secret" else "%d-я в наборе" % series[figures[id].series].figures.size()
+	_fit(Vector2(172, 27), "%s · %s" % [RARITY_NAME[rarity], place], 112, 9, Color(PAPER, alpha))
+	_fit(Vector2(172, 40), SKILL[role], 112, 9, Color(ROLE_COLOR[role], alpha))
+	_fit(Vector2(172, 53), line, 112, 9, Color(PAPER, alpha))
 
 
 func _draw_particles() -> void:
 	for p in particles:
 		var fade: float = 1.0 - p.time / p.life
 		draw_rect(Rect2(p.pos - Vector2(2, 2), Vector2(4, 4)), Color(p.color, fade))
-	if toast_time > 0.0 and panel != "level" and (reveal.is_empty() or panel != ""):
+	if toast_time > 0.0 and panel not in ["level", "print", "insert"] and (reveal.is_empty() or panel != ""):
 		var spot := Rect2(122, 26, 166, 24) if panel == "" else Rect2(264, 4, 182, 22)
 		if panel == "team":
 			spot = Rect2(207, 4, 242, 22)
@@ -1713,6 +1848,26 @@ func _fill_demo() -> void:
 	if anim_demo:
 		drops = 0
 		eco.timer = 4.0
+		return
+	if demo_panel.begins_with("card_"):
+		var id: String = list[11].id if demo_panel == "card_new" else list[7].id
+		eco.owned[id] = true
+		eco.forms[id] = 2 if demo_panel == "card_merge" else 1
+		eco.copies[id] = 3 if demo_panel == "card_merge" else (2 if demo_panel == "card_dupe" else 1)
+		if demo_panel == "card_gold":
+			eco.golden[id] = true
+		reveal = {"id": id, "new": demo_panel != "card_dupe", "time": 1.0, "life": 30.0,
+			"crumbs": int(balance.rarities[figures[id].rarity].crumbs),
+			"merged": demo_panel == "card_merge", "golden": demo_panel == "card_gold"}
+		return
+	if demo_panel == "insert":
+		_show_insert()
+		return
+	if demo_panel in ["print", "print_missing"]:
+		eco.golden.erase(list[0].id)
+		eco.forms[list[0].id] = 2
+		eco.copies[list[0].id] = 4
+		_press_figure(list[0].id if demo_panel == "print" else list[5].id)
 		return
 	if demo_panel == "gold":
 		_announce_gold(list[1].id)

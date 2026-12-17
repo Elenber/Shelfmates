@@ -69,6 +69,14 @@ func _initialize() -> void:
 	quit(1 if failures else 0)
 
 func test_hints() -> void:
+	check(Hints.crumbs(1) == "1 крошка" and Hints.crumbs(3) == "3 крошки"
+		and Hints.crumbs(5) == "5 крошек" and Hints.crumbs(11) == "11 крошек", "crumb endings")
+	check(Hints.counted(2, "редкая", "редкие", "редких") == "2 редкие"
+		and Hints.counted(1, "секретная", "секретные", "секретных") == "1 секретная", "rarity endings")
+	check(Hints.shown_inserts({}, true, 2) == [0, 1, 2], "old save skips unlocked inserts")
+	check(0 in Hints.shown_inserts(JSON.parse_string('{"inserts":[0]}'), true, 0), "insert survives JSON reload")
+	check(Hints.shown_inserts({}, false, 0) == [] and Hints.shown_inserts({"inserts": [0]}, true, 2) == [0],
+		"new save and explicit insert progress")
 	var g := game()
 	var h := Hints.new({}, false)
 	check(h.current(g, 0) == "crank", "empty tray skips unavailable steps")
@@ -97,6 +105,18 @@ func test_hints() -> void:
 	g.hopper = 0
 	g.tokens = g.upgrade_cost("motor")
 	check(h.current(g, 0) == "team", "team before upgrades")
+	var cards := Hints.new({}, false)
+	cards.finish("open")
+	check(cards.current(g, 0) == "crank", "crank before card")
+	cards.finish("crank")
+	check(cards.current(g, 0) == "card" and cards.finish("card") and cards.current(g, 0) == "team",
+		"card before team")
+	var shelf := game()
+	shelf.owned.s1_c1 = true
+	cards = Hints.new({"hints": ["crank", "open"]}, false)
+	check(cards.current(shelf, 0) != "card", "one figure is too early")
+	shelf.owned.s1_c2 = true
+	check(cards.current(shelf, 0) == "card" and h.current(shelf, 0) != "card", "two figures after open")
 	h.finish("team")
 	check(h.current(g, 0) == "upgrade", "affordable upgrade before merge")
 	h.finish("upgrade")

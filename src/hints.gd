@@ -5,7 +5,8 @@ const TEXT := {
 	"open": ["Щёлкните по капсуле,", "чтобы открыть её"],
 	"open_all": ["Остальные можно открыть", "разом: «Открыть всё»"],
 	"crank": ["Крутите ручку: следующая", "капсула упадёт раньше"],
-	"team": ["Фигурки приносят жетоны.", "Соберите их в «Команда»"],
+	"card": ["Щёлкните фигурку на полке,", "чтобы узнать, что она умеет"],
+	"team": ["Умения работают в команде:", "до трёх фигурок, «Команда»"],
 	"away": ["Капсулы копятся сами, пока", "вы заняты. «–» свернёт окно"],
 	"upgrade": ["Хватает на улучшение!", "Загляните в «Прокачка»"],
 	"merge": ["Три копии! Нажмите", "«Объединить» на полке"],
@@ -13,6 +14,28 @@ const TEXT := {
 
 var done: Array = []
 var preview := ""
+
+static func shown_inserts(settings: Dictionary, has_save: bool, index: int) -> Array:
+	if not settings.get("inserts") is Array:
+		return range(index + 1) if has_save else []
+	# JSON loads numbers as floats, but Array membership checks the type too.
+	var shown := []
+	for value in settings.inserts:
+		if typeof(value) in [TYPE_INT, TYPE_FLOAT]:
+			shown.append(int(value))
+	return shown
+
+static func counted(n: int, one: String, few: String, many: String) -> String:
+	var word := many
+	if n % 100 < 11 or n % 100 > 14:
+		if n % 10 == 1:
+			word = one
+		elif n % 10 in [2, 3, 4]:
+			word = few
+	return "%d %s" % [n, word]
+
+static func crumbs(n: int) -> String:
+	return counted(n, "крошка", "крошки", "крошек")
 
 func _init(settings: Dictionary, has_save: bool, demo := false, forced := "") -> void:
 	if forced in TEXT:
@@ -55,6 +78,8 @@ func current(eco: Economy, shelf: int) -> String:
 		return "open_all"
 	if "crank" not in done:
 		return "crank"
+	if "card" not in done and "open" in done and eco.owned.size() >= 2:
+		return "card"
 	if "team" not in done and eco.owned.size() >= 3:
 		return "team"
 	if "away" not in done and "open" in done and "crank" in done and "team" in done:

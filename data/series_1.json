@@ -5,6 +5,7 @@
     {
       "id": "s1_c1",
       "name": "Томат-менеджер",
+      "about": "Краснеет на каждой планёрке.",
       "rarity": "common",
       "sprite": "res://art/s1_c1.svg",
       "forms": [
@@ -22,6 +23,7 @@
     {
       "id": "s1_c2",
       "name": "Морковь-курьер",
+      "about": "Доставит раньше, чем закажете.",
       "rarity": "common",
       "sprite": "res://art/s1_c2.svg",
       "forms": [
@@ -39,6 +41,7 @@
     {
       "id": "s1_c3",
       "name": "Огурец-айтишник",
+      "about": "«А перезагрузить пробовали?»",
       "rarity": "common",
       "sprite": "res://art/s1_c3.svg",
       "forms": [
@@ -56,6 +59,7 @@
     {
       "id": "s1_c4",
       "name": "Лук-секретарь",
+      "about": "Записывает всё, до слёз.",
       "rarity": "common",
       "sprite": "res://art/s1_c4.svg",
       "forms": [
@@ -73,6 +77,7 @@
     {
       "id": "s1_c5",
       "name": "Свёкла-кадровик",
+      "about": "Видит в каждом скрытый талант.",
       "rarity": "common",
       "sprite": "res://art/s1_c5.svg",
       "forms": [
@@ -90,6 +95,7 @@
     {
       "id": "s1_c6",
       "name": "Картошка-стажёр",
+      "about": "Пока на испытательном сроке.",
       "rarity": "common",
       "sprite": "res://art/s1_c6.svg",
       "forms": [
@@ -107,6 +113,7 @@
     {
       "id": "s1_u1",
       "name": "Перец-дизайнер",
+      "about": "«Сделайте логотип поострее!»",
       "rarity": "uncommon",
       "sprite": "res://art/s1_u1.svg",
       "forms": [
@@ -124,6 +131,7 @@
     {
       "id": "s1_u2",
       "name": "Кукуруза-юрист",
+      "about": "Читает всё, что мелким шрифтом.",
       "rarity": "uncommon",
       "sprite": "res://art/s1_u2.svg",
       "forms": [
@@ -141,6 +149,7 @@
     {
       "id": "s1_u3",
       "name": "Баклажан-бухгалтер",
+      "about": "Сводит баланс до копейки.",
       "rarity": "uncommon",
       "sprite": "res://art/s1_u3.svg",
       "forms": [
@@ -158,6 +167,7 @@
     {
       "id": "s1_u4",
       "name": "Капуста-кассир",
+      "about": "Шуршит, как свежие купюры.",
       "rarity": "uncommon",
       "sprite": "res://art/s1_u4.svg",
       "forms": [
@@ -175,6 +185,7 @@
     {
       "id": "s1_r1",
       "name": "Редис-аудитор",
+      "about": "Проверяет даже скрепки.",
       "rarity": "rare",
       "sprite": "res://art/s1_r1.svg",
       "forms": [
@@ -192,6 +203,7 @@
     {
       "id": "s1_r2",
       "name": "Тыква-директор",
+      "about": "Подписывает приказы к полуночи.",
       "rarity": "rare",
       "sprite": "res://art/s1_r2.svg",
       "forms": [
@@ -209,6 +221,7 @@
     {
       "id": "s1_s1",
       "name": "Чеснок-олигарх",
+      "about": "Деньги не пахнут. А он — да.",
       "rarity": "secret",
       "sprite": "res://art/s1_s1.svg",
       "role": "coins"
