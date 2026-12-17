@@ -12,6 +12,10 @@ var guest_left := 0.0
 var guests_served := 0
 
 var tokens: float = 0.0
+var first_day: String = ""
+var shop_day := ""
+var current_day := ""
+var capsules_today := 0
 var crumbs: int = 0
 var hopper: int = 0
 var timer: float
@@ -24,7 +28,7 @@ var golden: Dictionary = {}
 var golden_bought: int = 0
 var decor_owned: Dictionary = {}
 var decor_active: Dictionary = {}
-var upgrades: Dictionary = {"motor": 0, "hopper": 0, "opener": 0, "luck": 0}
+var upgrades: Dictionary = {"motor": 0, "hopper": 0, "opener": 0, "luck": 0, "sign": 0}
 var dry_streak: int = 0
 var level_seen: int = 1
 var starter_given: bool = false
@@ -118,6 +122,9 @@ func odds() -> Dictionary:
 		result.common -= extra
 	return result
 
+func sign_bonus() -> float:
+	return upgrades.sign * _balance.upgrades.sign.income
+
 func income_per_minute() -> float:
 	var base: float = 0.0
 	var completed: int = 0
@@ -129,7 +136,7 @@ func income_per_minute() -> float:
 				var income: float = _balance.rarities[figure.rarity].income * _balance.form_income[form_of(figure.id) - 1]
 				base += income * _balance.golden_income if is_golden(figure.id) else income
 	base *= (1.0 + team.bonus.coins) * (1.0 + found_recipes.size() * team.rules.recipe_income)
-	return base * (1.0 + _bonus("income")) * (1.0 + completed * _balance.series_bonus)
+	return base * (1.0 + sign_bonus()) * (1.0 + _bonus("income")) * (1.0 + completed * _balance.series_bonus)
 
 func advance(seconds: float) -> Dictionary:
 	_advance_guest(seconds)
@@ -165,6 +172,7 @@ func advance(seconds: float) -> Dictionary:
 		if _opener_left <= 1e-9:
 			_opener_left = cadence
 			if hopper > 0:
+				hopper -= 1
 				var result: Dictionary = _open_capsule(chances, complete, gold_chance)
 				opened.append(result)
 				if result.is_new:
@@ -237,10 +245,70 @@ func _rarity(id: String) -> String:
 func open_capsule() -> Dictionary:
 	if hopper <= 0:
 		return {}
+	hopper -= 1
 	return _open_capsule(odds(), false, golden_chance())
 
+func set_day(day: String) -> void:
+	current_day = day
+	if first_day.is_empty():
+		first_day = day
+	if day == shop_day:
+		return
+	var previous: Variant = _day_number(shop_day)
+	var next: Variant = _day_number(day)
+	if previous == null or next == null or next > previous:
+		shop_day = day
+		capsules_today = 0
+
+func _day_number(day: String) -> Variant:
+	if day.is_valid_int():
+		return day.to_int()
+	var parts := day.split("-")
+	if parts.size() != 3 or parts[0].length() != 4 or parts[1].length() != 2 or parts[2].length() != 2:
+		return null
+	for part in parts:
+		if not part.is_valid_int() or part.begins_with("+"):
+			return null
+	var year := parts[0].to_int()
+	var month := parts[1].to_int()
+	var date := parts[2].to_int()
+	var leap := year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+	var lengths := [31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+	if month < 1 or month > 12 or date < 1 or date > lengths[month - 1]:
+		return null
+	@warning_ignore("integer_division")
+	return Time.get_unix_time_from_datetime_string(day) / 86400
+
+func play_day() -> int:
+	var first: Variant = _day_number(first_day)
+	var today: Variant = _day_number(current_day)
+	if first == null or today == null:
+		return 1
+	return 1 + maxi(0, today - first)
+
+func series_wait() -> int:
+	var next := series_index + 1
+	if next >= _series.size():
+		return 0
+	return maxi(0, int(_balance.series_days[next]) - play_day())
+
+func capsule_cost() -> int:
+	var shop: Dictionary = _balance.shop_capsule
+	return roundi(clampf(shop.cost * pow(shop.growth, capsules_today), 0.0, 1e15))
+
+func buy_capsule() -> Dictionary:
+	var cost := capsule_cost()
+	if cost <= 0 or tokens < cost:
+		return {}
+	tokens -= cost
+	capsules_today += 1
+	# A new team can change the interval, but keep the pending arrival intact.
+	var pending := timer
+	var result := _open_capsule(odds(), false, golden_chance())
+	timer = pending
+	return result
+
 func _open_capsule(chances: Dictionary, complete: bool, gold_chance: float) -> Dictionary:
-	hopper -= 1
 	var id: String = _draw(chances, complete)
 	var became_golden: bool = _rng.randf() < gold_chance and not is_golden(id)
 	var old_period: float = interval() if became_golden or not owned.has(id) else 0.0
@@ -440,13 +508,13 @@ func _load_decor(purchased: Dictionary, active: Dictionary) -> void:
 	for item in _decor.values():
 		if item.has("level"):
 			continue
-		if item.price == 0 or purchased.get(item.id, false):
+		if item.price == 0 or _flag(purchased.get(item.id)):
 			decor_owned[item.id] = true
 			if item.price == 0:
 				decor_active[item.slot] = item.id
 	for slot in active:
-		var id: String = active[slot]
-		if is_decor_owned(id) and _decor[id].slot == slot:
+		var id: Variant = active[slot]
+		if id is String and is_decor_owned(id) and _decor[id].slot == slot:
 			decor_active[slot] = id
 
 func is_decor_owned(id: String) -> bool:
@@ -555,7 +623,7 @@ func upgrade_cost(key: String) -> int:
 	if not upgrades.has(key):
 		return -1
 	var config: Dictionary = _balance.upgrades[key]
-	if upgrades[key] >= config.max:
+	if config.has("max") and upgrades[key] >= config.max:
 		return -1
 	return roundi(config.cost * pow(config.growth, upgrades[key]))
 
@@ -582,7 +650,7 @@ func is_series_complete(index: int) -> bool:
 	return true
 
 func can_advance_series() -> bool:
-	return series_index + 1 < _series.size() and is_series_complete(series_index)
+	return series_index + 1 < _series.size() and is_series_complete(series_index) and series_wait() == 0
 
 func next_series() -> bool:
 	if not can_advance_series():
@@ -601,6 +669,7 @@ func set_machine_series(i: int) -> bool:
 func to_dict() -> Dictionary:
 	# JSON numbers cannot preserve every bit of a 64-bit RNG state.
 	return {"tokens": tokens, "crumbs": crumbs, "hopper": hopper, "timer": timer,
+		"first_day": first_day, "shop_day": shop_day, "capsules_today": capsules_today,
 		"crumb_fraction": crumb_fraction, "found_recipes": found_recipes.duplicate(),
 		"guest": guest.duplicate(), "guest_left": guest_left, "guests_served": guests_served,
 		"walkers": _walkers.duplicate() if _manual_walkers else null,
@@ -612,48 +681,103 @@ func to_dict() -> Dictionary:
 		"opener_left": _opener_left if is_finite(_opener_left) else null,
 		"seed": str(_rng.seed), "rng_state": str(_rng.state)}
 
-func from_dict(d: Dictionary) -> void:
-	tokens = float(d.get("tokens", 0))
-	series_index = clampi(int(d.get("series_index", 0)), 0, _series.size() - 1)
-	machine_series = clampi(int(d.get("machine_series", series_index)), 0, series_index)
-	crumbs = int(d.get("crumbs", 0))
+static func _map(value: Variant) -> Dictionary:
+	return value if value is Dictionary else {}
+
+static func _flag(value: Variant) -> bool:
+	return value is bool and value
+
+static func _number(value: Variant, fallback := 0.0) -> float:
+	if (value is float or value is int) and is_finite(value):
+		return value
+	return fallback
+
+static func _count(value: Variant, maximum := 9007199254740991, minimum := 0) -> int:
+	return int(clampf(_number(value, minimum), minimum, maximum))
+
+static func _rng_value(value: Variant, fallback: int) -> int:
+	if value is String and value.is_valid_int():
+		return value.to_int()
+	if value is int or (value is float and absf(value) < 9.22e18):
+		return int(value)
+	return fallback
+
+func _load_guest(request: Dictionary) -> Dictionary:
+	match request.get("kind"):
+		"variety", "rare", "stage":
+			return {"kind": request.kind}
+		"figure":
+			if request.get("id") is String and owned.has(request.id):
+				return {"kind": "figure", "id": request.id}
+		"role":
+			if request.get("role") is String and team.bonus.has(request.role):
+				return {"kind": "role", "role": request.role}
+		"series":
+			var index := _number(request.get("series"), -1.0)
+			if index >= 0 and index < _series.size() and index == floor(index):
+				return {"kind": "series", "series": int(index)}
+	return {}
+
+func from_dict(state: Variant) -> void:
+	var d := _map(state)
+	# Far above anything the economy reaches, and still short enough for the counter.
+	tokens = clampf(_number(d.get("tokens")), 0.0, 1e15)
+	first_day = d.first_day if d.get("first_day") is String else ""
+	shop_day = d.shop_day if d.get("shop_day") is String else ""
+	current_day = shop_day
+	capsules_today = _count(d.get("capsules_today"), 40)
+	series_index = _count(d.get("series_index"), _series.size() - 1)
+	machine_series = _count(_number(d.get("machine_series"), series_index), series_index)
+	crumbs = _count(d.get("crumbs"))
+	var levels := _map(d.get("upgrades"))
 	for key in upgrades:
-		upgrades[key] = clampi(int(d.get("upgrades", {}).get(key, 0)), 0, int(_balance.upgrades[key].max))
-	golden_bought = clampi(int(d.get("golden_bought", 0)), 0, _index.size())
+		upgrades[key] = _count(levels.get(key), int(_balance.upgrades[key].get("max", 200)))
+	golden_bought = _count(d.get("golden_bought"), _index.size())
 	golden.clear()
 	owned.clear()
 	copies.clear()
 	forms.clear()
-	for id in d.get("owned", {}):
-		if not _index.has(id):
+	var collection := _map(d.get("owned"))
+	var gold := _map(d.get("golden"))
+	var amounts := _map(d.get("copies"))
+	var stages := _map(d.get("forms"))
+	for id in collection:
+		if not _index.has(id) or not _flag(collection[id]):
 			continue
 		owned[id] = true
-		if d.get("golden", {}).get(id, false):
+		if _flag(gold.get(id)):
 			golden[id] = true
-		copies[id] = maxi(1, int(d.get("copies", {}).get(id, 1)))
+		copies[id] = maxi(1, _count(amounts.get(id)))
 		forms[id] = 1
 		if _rarity(id) != "secret":
-			forms[id] = clampi(int(d.get("forms", {}).get(id, 1)), 1, _balance.form_income.size())
-	_set_walkers(d.get("walkers"))
+			forms[id] = _count(stages.get(id), _balance.form_income.size(), 1)
+	var choice: Variant = d.get("walkers")
+	if choice is Array and not choice.all(func(id): return id is String):
+		choice = null
+	_set_walkers(choice)
 	team.update(walker_ids(), forms, golden)
-	crumb_fraction = float(d.get("crumb_fraction", 0))
-	found_recipes = d.get("found_recipes", {}).duplicate()
+	crumb_fraction = _number(d.get("crumb_fraction"))
+	if crumb_fraction < 0 or crumb_fraction >= 1:
+		crumb_fraction = 0.0
+	found_recipes.clear()
+	var recipes := _map(d.get("found_recipes"))
+	for recipe in Team.recipes:
+		if _flag(recipes.get(recipe.id)):
+			found_recipes[recipe.id] = true
 	_new_recipes.clear()
 	_check_loaded_team = true
-	guest = d.get("guest", {}).duplicate()
-	guest_left = float(d.get("guest_left", 0))
-	guests_served = int(d.get("guests_served", 0))
-	hopper = clampi(int(d.get("hopper", 0)), 0, capacity())
-	timer = interval() if hopper == capacity() else clampf(float(d.get("timer", interval())), 0, interval())
-	_load_decor(d.get("decor_owned", {}), d.get("decor_active", {}))
-	level_seen = clampi(int(d.get("level_seen", 1)), 1, collector_level())
-	dry_streak = int(d.get("dry_streak", 0))
-	starter_given = bool(d.get("starter_given", false))
-	_cooldown = float(d.get("cooldown", 0))
+	guest = _load_guest(_map(d.get("guest")))
+	guest_left = clampf(_number(d.get("guest_left")), 0, team.rules.guest_wait)
+	guests_served = _count(d.get("guests_served"))
+	hopper = _count(d.get("hopper"), capacity())
+	timer = interval() if hopper == capacity() else clampf(_number(d.get("timer"), interval()), 0, interval())
+	_load_decor(_map(d.get("decor_owned")), _map(d.get("decor_active")))
+	level_seen = _count(d.get("level_seen"), collector_level(), 1)
+	dry_streak = _count(d.get("dry_streak"))
+	starter_given = _flag(d.get("starter_given"))
+	_cooldown = clampf(_number(d.get("cooldown")), 0, _balance.crank_cooldown)
 	_opener_left = opener_interval()
-	if d.get("opener_left") != null and upgrades.opener > 0:
-		_opener_left = clampf(float(d.opener_left), 0, opener_interval())
-	if d.has("seed"):
-		_rng.seed = int(d.seed)
-	if d.has("rng_state"):
-		_rng.state = int(d.rng_state)
+	if upgrades.opener > 0:
+		_opener_left = clampf(_number(d.get("opener_left"), _opener_left), 0, _opener_left)
+	_rng.seed = _rng_value(d.get("seed"), _rng.seed)
+	_rng.state = _rng_value(d.get("rng_state"), _rng.state)

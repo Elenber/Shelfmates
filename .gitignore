@@ -5,3 +5,4 @@ build/
 reports/user-save-*.json
 reports/*save*.json*
 reports/Godot/
+playtest/

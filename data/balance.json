@@ -20,9 +20,11 @@
   "crank_seconds": 2,
   "crank_cooldown": 2,
   "pity": 30,
+  "series_days": [1, 2, 4, 7],
   "series_bonus": 0.5,
   "golden_chance": 0.005,
   "golden_income": 2,
+  "shop_capsule": {"cost": 300, "growth": 2},
   "golden_capsule_cost": 150000,
   "golden_capsule_growth": 1.22,
   "golden_gild_factor": 50,
@@ -42,6 +44,7 @@
     "motor":  {"max": 8, "cost": 20,  "growth": 1.8, "interval_factor": 0.9},
     "hopper": {"max": 7, "cost": 30,  "growth": 1.7, "extra": 12},
     "opener": {"max": 5, "cost": 40,  "growth": 2, "arrival_factors": [3.0, 2.5, 2.1, 1.75, 1.5]},
-    "luck":   {"max": 5, "cost": 100, "growth": 2, "bonus": 0.1}
+    "luck":   {"max": 5, "cost": 100, "growth": 2, "bonus": 0.1},
+    "sign":   {"cost": 1000, "growth": 1.2, "income": 0.05}
   }
 }

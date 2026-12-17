@@ -4,9 +4,16 @@ extends Node2D
 const Economy = preload("res://src/economy.gd")
 const SaveStore = preload("res://src/save_store.gd")
 const EventLog = preload("res://src/event_log.gd")
+const Hints = preload("res://src/hints.gd")
 const Sfx = preload("res://src/sfx.gd")
 const Walkers = preload("res://src/walkers.gd")
 
+const HINT_BOX := Rect2(122, 2, 166, 28)
+const HINT_CLOSE := Rect2(268, 4, 18, 20)
+const OPEN_ALL := Rect2(208, 64, 77, 16)
+const TEAM_BUTTON := Rect2(260, 138, 54, 18)
+const UPGRADE_BUTTON := Rect2(358, 138, 60, 18)
+const MINIMIZE := Rect2(440, 138, 16, 18)
 const BASE := Vector2i(480, 160)
 ## Project name before the rename; user:// is named after the project.
 const OLD_USER_DIR := "Капсульная полка"
@@ -20,7 +27,7 @@ const GLOBE_PILE: Array[Vector2] = [
 	Vector2(52, 92), Vector2(68, 92), Vector2(37, 85.5), Vector2(83, 85.5), Vector2(26.5, 73.5), Vector2(93.5, 73.5),
 	Vector2(52, 78), Vector2(68, 78), Vector2(39.5, 69.5), Vector2(80.5, 69),
 	Vector2(33, 58), Vector2(49, 64.5), Vector2(65, 63), Vector2(83, 57.5)]
-const UPGRADES := [["motor", "Мотор"], ["hopper", "Бункер"], ["opener", "Автооткрывашка"], ["luck", "Удача"]]
+const UPGRADES := [["motor", "Мотор"], ["hopper", "Бункер"], ["opener", "Автооткрывашка"], ["luck", "Удача"], ["sign", "Вывеска"]]
 
 const INK := Color("2b2038")
 const PAPER := Color("fff4e0")
@@ -39,6 +46,10 @@ var balance: Dictionary = {}
 var series: Array = []
 var figures: Dictionary = {}  # id -> {name, rarity, texture, series}
 var event_log: EventLog
+var hints: Hints
+var forced_hint := ""
+var hint := ""
+var hint_start := 0.0
 var sfx: Sfx
 var font: Font
 
@@ -72,6 +83,7 @@ var last_unix := 0.0
 var autosave := 0.0
 var redraw_wait := 0.0
 var was_full := false
+var series_arrived := false
 var done_series: Dictionary = {}
 var dragging := false
 var drag_offset := Vector2i.ZERO
@@ -91,6 +103,7 @@ const THEMES := {"theme_violet": [Color("5b4b8a"), Color("3d3163")], "theme_fore
 	"theme_ocean": [Color("2f6f9f"), Color("1f4a73")], "theme_sunset": [Color("a4506b"), Color("6e2f52")]}
 var instance_lock := TCPServer.new()
 var save_failed := false
+var save_blocked := false
 var demo_panel := ""
 var demo_series := 0
 var anim_demo := false
@@ -135,8 +148,11 @@ func _ready() -> void:
 	event_log = EventLog.new(log_path)
 	sfx = Sfx.new()
 	add_child(sfx)
-	if not anim_demo:
-		_load_settings()
+	_load_settings()
+	var install: Variant = settings.get("install_id")
+	if not install is String or install.length() != 16 or install.hex_decode().size() != 8:
+		settings.install_id = Crypto.new().generate_random_bytes(8).hex_encode()
+		_save_settings()
 	sfx.enabled = bool(settings.sound)
 
 	balance = _read_json("res://data/balance.json")
@@ -147,14 +163,23 @@ func _ready() -> void:
 	eco = Economy.new(balance, series, 6006 if anim_demo else 0, decor)
 	var saved := {} if anim_demo else SaveStore.load_game(save_path)
 	last_unix = Time.get_unix_time_from_system()
-	event_log.event("session_start")
-	if not anim_demo and saved.is_empty() and FileAccess.file_exists(save_path):
-		DirAccess.copy_absolute(save_path, "%s.broken-%d" % [save_path, int(last_unix)])
-		_say("Сохранение не прочиталось, копия оставлена", 6.0)
+	event_log.event("session_start", {"version": ProjectSettings.get_setting("application/config/version"),
+		"install": settings.install_id})
+	if typeof(settings.get("last_active")) in [TYPE_INT, TYPE_FLOAT] and is_finite(settings.last_active):
+		event_log.last_active = settings.last_active
+	hints = Hints.new(settings, not saved.is_empty(), demo, forced_hint)
+	if not demo and not settings.get("hints") is Array:
+		settings.hints = hints.done
+		_save_settings()
+	var broken := not anim_demo and saved.is_empty() and FileAccess.file_exists(save_path)
+	if broken:
+		var backup := "%s.broken-%d" % [save_path, int(last_unix)]
+		save_blocked = FileAccess.file_exists(backup) or DirAccess.rename_absolute(save_path, backup) != OK
 	if not saved.is_empty():
 		eco.from_dict(saved.state)
 		guest_announced = not eco.guest.is_empty()
 		_come_back(maxf(0.0, last_unix - float(saved.saved_at)))
+	_update_day()
 	var gift := eco.grant_starter()
 	if gift > 0:
 		drops += gift
@@ -167,6 +192,13 @@ func _ready() -> void:
 
 	if demo:
 		_fill_demo()
+	if hints.preview != "":
+		toast_time = 0.0
+		drops = 0
+	if save_blocked:
+		_say("Сохранение не прочиталось и не будет перезаписано. Закройте игру и напишите автору", 15.0)
+	elif broken:
+		_say("Сохранение не прочиталось, копия оставлена", 6.0)
 	walkers.sync(eco.walker_ids())
 	walker_layer.draw.connect(_draw_walkers)
 	add_child(walker_layer)
@@ -184,6 +216,8 @@ func _read_args() -> void:
 			log_path = save_path + ".log"
 		elif arg.begins_with("--shot="):
 			shot_path = arg.trim_prefix("--shot=")
+		elif arg.begins_with("--hint="):
+			forced_hint = arg.trim_prefix("--hint=")
 		elif arg == "--demo":
 			demo = true
 		elif arg == "--anim-demo":
@@ -262,6 +296,12 @@ func _gold(id: String, form: int) -> Texture2D:
 
 
 func _short(value: float) -> String:
+	if value >= 1e15:
+		return "%.1fQ" % (value / 1e15)
+	if value >= 1e12:
+		return "%.1fT" % (value / 1e12)
+	if value >= 1e9:
+		return "%.1fB" % (value / 1e9)
 	if value >= 1000000.0:
 		return "%.1fM" % (value / 1000000.0)
 	if value >= 10000.0:
@@ -312,9 +352,8 @@ func _load_settings() -> void:
 
 
 func _save_settings() -> void:
-	var file := FileAccess.open(settings_path, FileAccess.WRITE)
-	if file:
-		file.store_string(JSON.stringify(settings))
+	if not SaveStore.write_json(settings_path, settings):
+		push_warning("Cannot save settings: " + settings_path)
 
 
 func _scale() -> float:
@@ -339,6 +378,14 @@ func _apply_window() -> void:
 ## On Windows the passthrough polygon also clips drawing, so it grows while
 ## a panel or an effect needs the empty space.
 func _apply_shape(force := false) -> void:
+	var next := ""
+	if panel == "" and reveal.is_empty() and toast_time <= 0.0 and drops == 0:
+		next = hints.current(eco, shown_series)
+	if next != hint:
+		hint = next
+		hint_start = clock
+		force = true
+		queue_redraw()
 	var mode := 0
 	if panel != "":
 		mode = 2
@@ -352,7 +399,12 @@ func _apply_shape(force := false) -> void:
 	walker_layer.visible = mode == 0
 	var points := PackedVector2Array()
 	if mode != 2:
-		var outline := Walkers.outline(walkers.boxes) if mode == 0 else PackedVector2Array(SHAPE_EFFECTS)
+		var outline := PackedVector2Array(SHAPE_EFFECTS)
+		if mode == 0:
+			var boxes := walkers.boxes.duplicate()
+			if hint != "":
+				boxes.append(HINT_BOX)
+			outline = Walkers.outline(boxes)
 		for p in outline:
 			points.append(p * _scale())
 		if mode == 0:
@@ -391,6 +443,8 @@ func _quit() -> void:
 
 
 func _save() -> bool:
+	if save_blocked or anim_demo:
+		return true
 	var ok := SaveStore.save_game(save_path, eco.to_dict(), Time.get_unix_time_from_system())
 	if not ok:
 		_say("Не удалось сохранить! Проверьте диск", 5.0)
@@ -409,11 +463,23 @@ func _come_back(seconds: float) -> void:
 		_say("Пока вас не было: +%d" % added, 3.0)
 
 
+func _update_day() -> void:
+	var today := Time.get_date_string_from_system()
+	if today == eco.current_day and not eco.first_day.is_empty():
+		return
+	var waiting := eco.series_wait() > 0
+	eco.set_day(today)
+	series_arrived = waiting and eco.can_advance_series()
+	queue_redraw()
+
+
 func _process(delta: float) -> void:
 	clock += delta
 	if anim_demo:
 		_play_demo()
 	var now := Time.get_unix_time_from_system()
+	if floori(now) != floori(last_unix):
+		_update_day()
 	var passed := delta if anim_demo else now - last_unix
 	last_unix = now
 	if passed > 120.0:
@@ -461,10 +527,23 @@ func _process(delta: float) -> void:
 	if dragging:
 		get_window().position = DisplayServer.mouse_get_position() - drag_offset
 
+	if series_arrived and toast_time <= 0.0 and panel == "" and reveal.is_empty():
+		series_arrived = false
+		_say("Приехала новая серия!", 4.0)
+		queue_redraw()
 	_team_news()
 	var moving := _animate(delta)
 	if panel == "" and reveal.is_empty() and toast_time <= 0.0:
 		_announce_level()
+	if panel == "" and reveal.is_empty() and toast_time <= 0.0:
+		var caption := walkers.caption
+		if walkers.advance(clock, motion_rng, anim_demo):
+			walker_layer.queue_redraw()
+		if walkers.caption != caption:
+			queue_redraw()
+	_apply_shape()
+	if hint != "" and clock - hint_start < 3.0:
+		moving = true
 	# Reduce wakeups between interactions, including during small shelf gestures.
 	# Leave movie capture and both action queues at their original cadence.
 	if not anim_demo and normal_fps > 15:
@@ -473,13 +552,6 @@ func _process(delta: float) -> void:
 		if Engine.max_fps != fps:
 			Engine.max_fps = fps
 	moving = _idle_motion() or moving
-	if panel == "" and reveal.is_empty() and toast_time <= 0.0:
-		var caption := walkers.caption
-		if walkers.advance(clock, motion_rng, anim_demo):
-			walker_layer.queue_redraw()
-		if walkers.caption != caption:
-			queue_redraw()
-	_apply_shape()
 	redraw_wait -= delta
 	if moving or was_moving or redraw_wait <= 0.0:
 		redraw_wait = 1.0
@@ -599,7 +671,15 @@ func _announce_level() -> void:
 	_save()
 
 
+func _finish_hint(id: String, skipped := false) -> void:
+	if not hints.finish(id, skipped):
+		return
+	event_log.event("tutorial_step", {"id": id, "skipped": skipped})
+	_save_settings()
+
+
 func _crank() -> void:
+	_finish_hint("crank")
 	var before := eco.hopper
 	if eco.click_crank():
 		crank_start = clock
@@ -612,15 +692,40 @@ func _crank() -> void:
 func _open_one(batch := false) -> void:
 	var result := eco.open_capsule()
 	if not result.is_empty():
+		if not batch:
+			_finish_hint("open")
 		_show_result(result, true, batch)
 
 
+func _tray_empty() -> bool:
+	return eco.hopper == 0 and drops == 0 and open_queue == 0
+
+
+func _buy_capsule() -> void:
+	if not _tray_empty():
+		return
+	_update_day()
+	var cost := eco.capsule_cost()
+	var result := eco.buy_capsule()
+	if result.is_empty():
+		return
+	_save()
+	event_log.event("capsule_bought", {"cost": cost, "today": eco.capsules_today})
+	_finish_hint("open")
+	_show_result(result, true)
+
+
 func _open_all() -> void:
+	# Whoever opens them all has nothing left to learn about opening one.
+	_finish_hint("open")
+	_finish_hint("open_all")
 	open_queue = eco.hopper
 	queue_wait = 0.0
 
 
 func _show_result(result: Dictionary, manual: bool, batch := false) -> void:
+	if hints.empty_after_open(eco.hopper):
+		_finish_hint("open_all")
 	if result.is_new or result.get("golden", false):
 		walkers.sync(eco.walker_ids())
 	var rarity: String = result.rarity
@@ -649,16 +754,27 @@ func _burst(at: Vector2, color: Color, count: int) -> void:
 			"color": color if i % 3 else GOLD, "time": 0.0, "life": randf_range(0.5, 1.0)})
 
 
+func _wait_text(days: int) -> String:
+	return "завтра" if days == 1 else "через %d дн." % days
+
+
 func _check_series(index: int) -> void:
 	if not done_series.has(index) and eco.is_series_complete(index):
 		done_series[index] = true
-		event_log.event("series_complete", {"series": index + 1})
-		_say("Серия собрана! Доход +50%" if index == series.size() - 1 else "Собрано! Жмите «Новая серия»", 4.0)
+		event_log.event("series_complete", {"series": index + 1, "day": eco.play_day()})
+		if index == series.size() - 1:
+			_say("Серия собрана! Доход +50%", 4.0)
+		elif index == eco.series_index and eco.series_wait() > 0:
+			_say("Серия собрана! Новая приедет " + _wait_text(eco.series_wait()), 4.0)
+		else:
+			_say("Собрано! Жмите «Новая серия»", 4.0)
 
 
 func _merge(id: String) -> void:
 	if not eco.merge(id):
 		return
+	_save()
+	_finish_hint("merge")
 	walkers.sync(eco.walker_ids())
 	var index: int = figures[id].series
 	var rarity: String = figures[id].rarity
@@ -679,6 +795,8 @@ func _flush_merges() -> void:
 	while not merge_queue.is_empty():
 		var id: String = merge_queue.pop_front()
 		if eco.merge(id):
+			_save()
+			_finish_hint("merge")
 			var index: int = figures[id].series
 			event_log.event("figure_merged", {"series": index + 1, "rarity": figures[id].rarity, "form": _form(id)})
 			if eco.can_merge(id):
@@ -714,35 +832,37 @@ func _announce_gold(id: String) -> void:
 
 func _gild(id: String) -> void:
 	if eco.gild(id):
+		_save()
 		panel = ""
 		_announce_gold(id)
-		_save()
 
 
 func _buy_golden() -> void:
 	var result := eco.buy_golden_capsule()
 	if result.is_empty():
 		return
+	_save()
 	panel = ""
 	_announce_gold(result.id)
 	event_log.event("golden_capsule_bought", {"count": eco.golden_bought})
-	_save()
 
 
 func _press_decor(id: String) -> void:
 	if eco.is_decor_owned(id):
 		eco.toggle_decor(id)
+		_save()
 		sfx.play("click")
 	elif eco.buy_decor(id):
+		_save()
 		sfx.play("buy")
 		event_log.event("decor_bought", {"id": id})
-	_save()
 
 
 func _print_figure() -> void:
 	var id := print_id
 	var was_new := not eco.owned.has(id)
 	if eco.print_figure(id):
+		_save()
 		if was_new:
 			walkers.sync(eco.walker_ids())
 			panel = ""
@@ -761,6 +881,8 @@ func _buy(key: String) -> void:
 
 func _next_series() -> void:
 	if eco.next_series():
+		series_arrived = false
+		event_log.event("series_open", {"series": eco.series_index + 1, "day": eco.play_day()})
 		shown_series = eco.machine_series
 		open_queue = 0
 		_flush_merges()
@@ -779,6 +901,7 @@ func _press_figure(id: String) -> void:
 func _toggle_walker(id: String) -> void:
 	eco.toggle_walker(id)
 	walkers.sync(eco.walker_ids())
+	event_log.event("team_changed", {"size": walkers.ids.size()})
 	if panel == "print":
 		panel = ""
 	_save()
@@ -799,6 +922,7 @@ func _serve_guest() -> void:
 	var reward := eco.serve_guest()
 	if reward.is_empty():
 		return
+	_save()
 	guest_announced = false
 	event_log.event("guest_served", reward)
 	var message := "Гость доволен! +%s жет., +%d крош." % [_short(reward.tokens), reward.crumbs]
@@ -807,7 +931,6 @@ func _serve_guest() -> void:
 		_announce_gold(reward.golden)
 		message += " И золото!"
 	team_messages.push_front(message)
-	_save()
 
 
 func _rate(id: String) -> int:
@@ -820,6 +943,10 @@ func _toggle_panel(name_: String) -> void:
 		team_series = shown_series
 		book = false
 	panel = "" if panel == name_ else name_
+	if panel == "team":
+		_finish_hint("team")
+	elif panel == "upgrades":
+		_finish_hint("upgrade")
 	panel_start = clock
 
 
@@ -849,6 +976,7 @@ func _minimize() -> void:
 
 
 func _open_log_folder() -> void:
+	event_log.event("log_folder_opened")
 	OS.shell_open(ProjectSettings.globalize_path("user://"))
 
 
@@ -867,6 +995,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			settings.screen = get_window().current_screen
 			settings.placed = true
 			_save_settings()
+		return
+	if event_log.active(Time.get_unix_time_from_system()):
+		settings.last_active = event_log.last_active
+		_save_settings()
+	if hint != "" and HINT_CLOSE.has_point(event.position):
+		_finish_hint(hint, true)
+		_apply_shape()
 		return
 	if walker_layer.visible:
 		for i in walkers.art.size():
@@ -919,6 +1054,38 @@ func _draw() -> void:
 	panel_offset = Vector2.ZERO
 	draw_set_transform(Vector2.ZERO)
 	_draw_effects()
+	if hint != "":
+		_draw_hint()
+
+
+func _show_next_series() -> bool:
+	return eco.series_index + 1 < series.size() and eco.is_series_complete(eco.series_index)
+
+
+func _merge_button() -> Rect2:
+	return Rect2(296, 118, 86, 15) if _show_next_series() else Rect2(330, 118, 110, 15)
+
+
+func _draw_hint() -> void:
+	_box(HINT_BOX, PANEL_DARK, 6)
+	_text(Vector2(128, 14), Hints.TEXT[hint][0], 9)
+	_text(Vector2(128, 25), Hints.TEXT[hint][1], 9)
+	_text(Vector2(268, 18), "×", 12, GOLD, 18, HORIZONTAL_ALIGNMENT_CENTER)
+	var target := Rect2()
+	match hint:
+		"open":
+			var count := clampi(eco.hopper, 1, 24)
+			var rows := ceili(count / 8.0)
+			target = Rect2(121, 130 - rows * 17, mini(count, 8) * 17.5 + (rows - 1) * 6, rows * 17)
+		"open_all": target = OPEN_ALL
+		"crank": target = Rect2(36, 102, 48, 48)
+		"team": target = TEAM_BUTTON
+		"away": target = MINIMIZE
+		"upgrade": target = UPGRADE_BUTTON
+		"merge": target = _merge_button()
+	var age := clock - hint_start
+	var alpha := 0.65 + 0.35 * cos(age * TAU * 2) if age < 3.0 else 1.0
+	draw_rect(target.grow(1), Color(GOLD, alpha), false, 2.0)
 
 
 func _draw_walkers() -> void:
@@ -1049,8 +1216,13 @@ func _draw_tray() -> void:
 	_text(Vector2(163, 74), "Ур. %d" % eco.collector_level(), 10, GOLD, 43, HORIZONTAL_ALIGNMENT_CENTER)
 	_level_bar(Rect2(168, 76, 33, 2))
 	hits.append([badge, _toggle_panel.bind("level")])
-	if eco.hopper > 1:
-		_button(Rect2(208, 64, 77, 16), "Открыть всё", _open_all, ACCENT, 10)
+	if _tray_empty():
+		var cost := eco.capsule_cost()
+		_button(Rect2(140, 90, 126, 22), "Купить капсулу · %s" % _short(cost), _buy_capsule,
+			ACCENT if eco.tokens >= cost else Color("70747e"), 9)
+		_text(Vector2(140, 124), "цена обнулится завтра", 8, PAPER, 126, HORIZONTAL_ALIGNMENT_CENTER)
+	elif eco.hopper > 1:
+		_button(OPEN_ALL, "Открыть всё", _open_all, ACCENT, 10)
 
 
 func _draw_owned(id: String, art: Rect2) -> void:
@@ -1122,12 +1294,16 @@ func _draw_shelf() -> void:
 			_text(Vector2(rect.position.x, rect.position.y + 19), "?", 12, PAPER, 24, HORIZONTAL_ALIGNMENT_CENTER)
 		hits.append([rect, _press_figure.bind(f.id)])
 	var ready: int = eco.mergeable(shown_series).size()
-	var advance := eco.can_advance_series()
 	if ready > 0:
-		_button(Rect2(296, 118, 86, 15) if advance else Rect2(330, 118, 110, 15),
+		_button(_merge_button(),
 			"Объединить (%d)" % ready, _merge_all, Color("2f9e44"), 10)
-	if advance:
-		_button(Rect2(386, 118, 88, 15), "Новая серия!", _next_series, Color("e8a400"), 10)
+	if _show_next_series():
+		var days := eco.series_wait()
+		if days == 0:
+			_button(Rect2(386, 118, 88, 15), "Новая серия!", _next_series, Color("e8a400"), 10)
+		else:
+			_text(Vector2(386, 124), "Новая серия", 8, GOLD, 88, HORIZONTAL_ALIGNMENT_CENTER)
+			_text(Vector2(386, 132), _wait_text(days), 8, GOLD, 88, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _draw_hud() -> void:
@@ -1139,22 +1315,21 @@ func _draw_hud() -> void:
 	_text(Vector2(171, 151), rate, 8, Color("c9f2c7"))
 	draw_colored_polygon(PackedVector2Array([Vector2(221, 142), Vector2(226, 147), Vector2(221, 152), Vector2(216, 147)]), Color("4ecdc4"))
 	_text(Vector2(229, 151), _short(eco.crumbs), 8)
-	var affordable := false
-	for u in UPGRADES:
-		var cost := eco.upgrade_cost(u[0])
-		affordable = affordable or (cost >= 0 and cost <= eco.tokens)
+	var affordable := hints.affordable(eco)
 	var ready_guest := eco.can_serve()
-	_button(Rect2(260, 138, 54, 18), "Команда●" if ready_guest else "Команда",
+	_button(TEAM_BUTTON, "Команда●" if ready_guest else "Команда",
 		_toggle_panel.bind("team"), Color("2f9e44") if ready_guest else PANEL, 9)
 	_button(Rect2(316, 138, 40, 18), "Лавка", _toggle_panel.bind("shop"), Color("b8860b"), 10)
-	_button(Rect2(358, 138, 60, 18), "Прокачка●" if affordable else "Прокачка", _toggle_panel.bind("upgrades"), ACCENT if affordable else PANEL, 9)
+	_button(UPGRADE_BUTTON, "Прокачка●" if affordable else "Прокачка", _toggle_panel.bind("upgrades"), ACCENT if affordable else PANEL, 9)
 	_button(Rect2(420, 138, 18, 18), "⚙", _toggle_panel.bind("settings"), PANEL, 12)
-	_button(Rect2(440, 138, 16, 18), "–", _minimize, PANEL, 12)
+	_button(MINIMIZE, "–", _minimize, PANEL, 12)
 	_button(Rect2(458, 138, 18, 18), "×", _quit, PANEL, 12)
 
 
 func _effect_line(key: String) -> String:
 	match key:
+		"sign":
+			return "доход +%d%%" % roundi(eco.sign_bonus() * 100.0)
 		"motor":
 			return "капсула раз в %d с" % int(round(eco.interval()))
 		"hopper":
@@ -1174,15 +1349,15 @@ func _draw_upgrades() -> void:
 	_button(Rect2(452, 6, 20, 18), "×", _toggle_panel.bind("upgrades"), PANEL, 12)
 	for i in UPGRADES.size():
 		var key: String = UPGRADES[i][0]
-		var y := 27 + i * 28
-		_box(Rect2(10, y, 460, 26), PANEL, 6.0)
+		var y := 28 + i * 25
+		_box(Rect2(10, y, 460, 23), PANEL, 6.0)
 		_text(Vector2(18, y + 18), "%s  ур. %d" % [UPGRADES[i][1], int(eco.upgrades[key])], 11)
 		_text(Vector2(175, y + 18), _effect_line(key), 10, Color("c9f2c7"))
 		var cost := eco.upgrade_cost(key)
 		if cost < 0:
 			_text(Vector2(370, y + 18), "максимум", 11, GOLD)
 		else:
-			_button(Rect2(364, y + 3, 100, 20), "купить · %d" % cost, _buy.bind(key), ACCENT if cost <= eco.tokens else Color("7a6f96"), 10)
+			_button(Rect2(364, y + 2, 100, 19), "купить · %s" % _short(cost), _buy.bind(key), ACCENT if cost <= eco.tokens else Color("7a6f96"), 10)
 
 
 func _draw_settings() -> void:
@@ -1496,6 +1671,8 @@ func _draw_particles() -> void:
 				spot = Rect2(8, 4, 438, 22)
 		elif panel == "" and font.get_string_size(toast, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x > 158:
 			spot = Rect2(6, 30, 468, 22)
+		elif font.get_string_size(toast, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x > spot.size.x - 8:
+			spot = Rect2(8, 4, 438, 22)
 		_box(spot, PANEL_DARK)
 		var size := 9 if font.get_string_size(toast, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x > spot.size.x - 8 else 10
 		_text(spot.position + Vector2(4, 15), toast, size, PAPER, spot.size.x - 8, HORIZONTAL_ALIGNMENT_CENTER)

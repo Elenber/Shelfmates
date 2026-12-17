@@ -2,6 +2,7 @@ extends SceneTree
 
 const Economy = preload("res://src/economy.gd")
 const Store = preload("res://src/save_store.gd")
+const Hints = preload("res://src/hints.gd")
 const Log = preload("res://src/event_log.gd")
 const Simulator = preload("res://tools/simulate.gd")
 const Walkers = preload("res://src/walkers.gd")
@@ -26,8 +27,11 @@ func _initialize() -> void:
 	series = Simulator.load_series(balance)
 	decor = JSON.parse_string(FileAccess.get_file_as_string("res://data/decor.json"))
 	check(balance.golden_chance > 0.0 and decor.size() == 16, "gold and shop data")
+	test_hints()
 	test_team()
 	test_guests()
+	test_coin_sinks()
+	test_save_validation()
 	for role in balance.team.per_power:
 		balance.team.per_power[role] = 0.0
 	balance.team.countrymen = 0.0
@@ -54,6 +58,7 @@ func _initialize() -> void:
 	test_draws()
 	test_print_and_series()
 	test_merges()
+	test_series_schedule()
 	test_series_edges()
 	test_starter()
 	test_upgrades()
@@ -62,6 +67,44 @@ func _initialize() -> void:
 	test_shop()
 	print("%d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)
+
+func test_hints() -> void:
+	var g := game()
+	var h := Hints.new({}, false)
+	check(h.current(g, 0) == "crank", "empty tray skips unavailable steps")
+	g.hopper = 2
+	check(h.current(g, 0) == "open", "manual opening comes first")
+	check(h.finish("team") and not h.finish("team"), "early action counts once")
+	check(h.finish("open") and h.current(g, 0) == "open_all", "two capsules allow batch")
+	g.hopper = 1
+	check(h.current(g, 0) == "crank" and not h.empty_after_open(1), "one left hides batch")
+	check(h.empty_after_open(0) and h.finish("open_all"), "empty after manual opening")
+	check(h.finish("crank") and h.current(g, 0) == "away", "away requires three actions")
+	check(h.finish("away", true) and h.current(g, 0) == "", "dismiss only current hint")
+	check(Hints.new({}, true).current(g, 0) == "", "old save")
+	g.hopper = 3
+	check(Hints.new({"hints": ["open"]}, true).current(g, 0) == "open_all", "resume progress")
+	check(Hints.new({}, false, true).current(g, 0) == "", "demo hides hints")
+	check(Hints.new({}, true, true, "merge").current(g, 0) == "merge", "forced demo hint")
+	var progress := {"hints": ["team"]}
+	var preview := Hints.new(progress, true, false, "away")
+	check(preview.current(g, 0) == "away", "forced hint")
+	preview.finish("away", true)
+	check(preview.current(g, 0) == "" and progress.hints == ["team"], "preview leaves progress alone")
+	h = Hints.new({"hints": ["crank"]}, false)
+	check(not h.empty_after_open(0), "auto opener alone does not complete batch")
+	g.from_dict({"owned": {"s1_c1": true, "s1_c2": true, "s1_c3": true}, "copies": {"s1_c1": 3}})
+	g.hopper = 0
+	g.tokens = g.upgrade_cost("motor")
+	check(h.current(g, 0) == "team", "team before upgrades")
+	h.finish("team")
+	check(h.current(g, 0) == "upgrade", "affordable upgrade before merge")
+	h.finish("upgrade")
+	check(h.current(g, 0) == "merge" and h.current(g, 1) == "", "only shown shelf")
+	var boxes: Array[Rect2] = [Rect2(122, 2, 166, 28), Rect2(292, 0, 36, 62)]
+	var polygon := Walkers.outline(boxes)
+	check(Geometry2D.is_point_in_polygon(Vector2(277, 14), polygon)
+		and Geometry2D.is_point_in_polygon(Vector2(310, 5), polygon), "hint close and walker in outline")
 
 func test_walkers() -> void:
 	var g := game()
@@ -216,6 +259,8 @@ func test_draws() -> void:
 
 func test_print_and_series() -> void:
 	var g := game()
+	g.set_day("1")
+	g.set_day("7")
 	check(not g.next_series() and not g.print_figure("s1_c1"), "locked progression and insufficient crumbs")
 	g.crumbs = 10000
 	check(not g.can_print("s2_c1") and not g.can_print("s1_s1") and not g.can_print("bad"), "print gates")
@@ -285,12 +330,89 @@ func test_time() -> void:
 		var run := open_game.advance(open_game.interval() * 100.0)
 		check(open_game.hopper >= open_game.capacity() - 1 and not run.opened.is_empty(), "hopper fills with opener %d" % (level + 1))
 
+func test_coin_sinks() -> void:
+	var g := game()
+	g.set_day("day1")
+	g.hopper = 2
+	g.timer = 73.5
+	var price := roundi(balance.shop_capsule.cost)
+	check(g.capsule_cost() == price, "initial shop price")
+	g.tokens = price - 1
+	var before := g.to_dict()
+	check(g.buy_capsule().is_empty() and g.to_dict() == before, "failed purchase changes nothing")
+	g.tokens = price
+	var manual := game()
+	manual.hopper = 1
+	check(g.buy_capsule() == manual.open_capsule(), "same draw as manual opening")
+	check(g.tokens == 0 and g.hopper == 2 and g.timer == 73.5, "shop preserves pending arrivals")
+	g.set_day("day1")
+	check(g.capsules_today == 1 and g.capsule_cost() == roundi(price * balance.shop_capsule.growth), "same day price")
+	g.hopper = 0
+	g.tokens = g.capsule_cost()
+	check(not g.buy_capsule().is_empty() and g.hopper == 0, "buy with empty tray")
+	g.from_dict(JSON.parse_string(JSON.stringify(g.to_dict())))
+	check(g.shop_day == "day1" and g.capsules_today == 2 and g.capsule_cost() == roundi(price * pow(balance.shop_capsule.growth, 2)), "shop save")
+	g.set_day("day2")
+	check(g.capsules_today == 0 and g.capsule_cost() == price, "daily reset")
+	var income := g.income_per_minute()
+	for level in 7:
+		g.tokens = g.upgrade_cost("sign")
+		check(g.buy_upgrade("sign") and g.tokens == 0, "buy sign")
+	check(income > 0 and is_equal_approx(g.income_per_minute(), income * (1 + 7 * balance.upgrades.sign.income)), "sign income")
+	g.from_dict({"capsules_today": 999, "upgrades": {"sign": 999}})
+	check(g.capsules_today == 40 and g.upgrades.sign == 200, "save upper bounds")
+	check(g.capsule_cost() == mini(1000000000000000, roundi(price * pow(balance.shop_capsule.growth, 40))), "price at 40")
+	g.capsules_today = 100
+	check(g.capsule_cost() == 1000000000000000, "price capped before conversion")
+	var original: float = balance.shop_capsule.cost
+	balance.shop_capsule.cost = 0
+	check(g.buy_capsule().is_empty(), "reject free capsule")
+	balance.shop_capsule.cost = original
+	g.tokens = g.upgrade_cost("sign")
+	check(g.tokens > 0 and g.buy_upgrade("sign") and g.upgrades.sign == 201, "sign has no level cap")
+	g.from_dict({"capsules_today": -1, "upgrades": {"sign": -1}})
+	check(g.capsules_today == 0 and g.upgrades.sign == 0, "save lower bounds")
+	g.from_dict(before)
+	g.from_dict({})
+	check(g.shop_day == "" and g.capsules_today == 0 and g.upgrades.sign == 0, "legacy save")
+
+func test_save_validation() -> void:
+	var state := game().to_dict()
+	state.seed = "87654"
+	state.rng_state = "987654321"
+	state.owned = {"s1_c1": true}
+	state.guest = {"kind": "figure", "id": "s1_c1"}
+	for field in state:
+		for value in [null, "x", [], {}, -1, 1e300, INF, NAN]:
+			var damaged := state.duplicate(true)
+			damaged[field] = value
+			var g := Economy.new(balance, series, 12345, decor)
+			g.from_dict(damaged)
+			var loaded := g.to_dict()
+			var finished: bool = loaded.seed == state.seed if field == "rng_state" else loaded.rng_state == state.rng_state
+			check(finished and is_finite(g.tokens) and g.tokens >= 0 and g.crumbs >= 0
+				and g.capsules_today >= 0 and g.capsules_today <= 40 and g.hopper >= 0 and g.hopper <= g.capacity()
+				and g.timer >= 0 and g.timer <= g.interval() and is_finite(g.guest_left)
+				and (g.guest.is_empty() or g.guest == state.guest)
+				and (loaded.walkers == null or loaded.walkers is Array), "damaged %s: %s" % [field, value])
+	var restored := Economy.new(balance, series, 12345, decor)
+	restored.from_dict({"owned": {"s1_c1": true, "s1_c2": []}, "forms": {"s1_c1": {}},
+		"copies": {"s1_c1": null}, "upgrades": {"motor": []}, "guest": {"kind": "series", "series": []},
+		"decor_active": {"machine": []}, "walkers": ["s1_c1", null], "rng_state": "789"})
+	check(restored.to_dict().rng_state == "789" and restored.guest.is_empty() and restored.owned.size() == 1
+		and restored.to_dict().walkers == null and restored.copies_of("s1_c1") == 1, "malformed nested fields")
+	restored.from_dict({"tokens": 123, "owned": {"s1_c1": true}})
+	check(restored.tokens == 123 and restored.form_of("s1_c1") == 1 and restored.capsules_today == 0
+		and restored.guest.is_empty() and restored.first_day.is_empty(), "old save without new fields")
+
 func test_upgrades() -> void:
 	var g := game()
 	check(is_inf(g.opener_interval()) and not g.buy_upgrade("motor"), "initial upgrades")
 	g.tokens = 100000
 	for key in g.upgrades:
 		var config: Dictionary = balance.upgrades[key]
+		if not config.has("max"):
+			continue
 		for level in int(config.max):
 			var cost: int = roundi(config.cost * pow(config.growth, level))
 			var before: float = g.tokens
@@ -324,11 +446,21 @@ func test_files() -> void:
 	check(Store.load_game(path).is_empty(), "corrupt save")
 	DirAccess.remove_absolute(path)
 	var log := Log.new(path)
+	check(log.active(100.0) and not log.active(699.99) and log.active(700.0), "active every ten minutes")
+	var clicks := FileAccess.get_file_as_string(path).strip_edges().split("\n")
+	check(clicks.size() == 2 and JSON.parse_string(clicks[1]).t == 700.0, "only accepted clicks logged")
+	var midnight: int = 86400 - Time.get_time_zone_from_system().bias * 60
+	check(log.active(midnight - 120) and log.active(midnight + 180), "local midnight resets active interval")
+	DirAccess.remove_absolute(path)
 	log.event("session_start")
 	log.event("offline_return", {"capsules": 2})
 	var lines := FileAccess.get_file_as_string(path).strip_edges().split("\n")
 	check(lines.size() == 2 and JSON.parse_string(lines[0]).event == "session_start"
 		and JSON.parse_string(lines[1]).capsules == 2 and JSON.parse_string(lines[1]).t > 0, "JSONL append")
+	log.event("figure_merged", {}, 1797504432.201)
+	log.event("figure_merged", {}, 1797504432.202)
+	lines = FileAccess.get_file_as_string(path).strip_edges().split("\n")
+	check(JSON.parse_string(lines[2]).t < JSON.parse_string(lines[3]).t, "distinct rapid event timestamps")
 	DirAccess.remove_absolute(path)
 
 func test_merges() -> void:
@@ -360,6 +492,47 @@ func test_merges() -> void:
 	check(g.merge_target("s1_s1") == -1 and not g.merge("s1_s1") and g.form_of("s1_s1") == 1, "secret stays base")
 	check(g.income_per_minute() == (24 * 4 + 15) * 1.5, "forms stack with series bonus")
 
+func test_series_schedule() -> void:
+	var g := game()
+	check(g.play_day() == 1, "empty dates")
+	g.set_day("2026-12-31")
+	for i in series.size():
+		for f in series[i].figures:
+			if f.rarity != "secret":
+				g.owned[f.id] = true
+		if i == 3:
+			break
+		var opening: int = [2, 4, 7][i]
+		check(g.is_series_complete(i) and g.series_wait() == opening - g.play_day(), "wait for series %d" % (i + 2))
+		if i > 0:
+			g.set_day("2027-01-0%d" % (opening - 2))
+		check(g.series_wait() == 1 and not g.next_series(), "locked until day %d" % opening)
+		g.set_day("2027-01-0%d" % (opening - 1))
+		check(g.play_day() == opening and g.series_wait() == 0 and g.next_series(), "opens day %d" % opening)
+	check(g.series_wait() == 0 and not g.next_series(), "last series has no wait")
+	var restored := game()
+	restored.from_dict(g.to_dict())
+	check(restored.first_day == "2026-12-31" and restored.play_day() == 7, "saved calendar")
+	restored.capsules_today = 3
+	var cost := restored.capsule_cost()
+	restored.set_day("2026-12-30")
+	check(restored.play_day() == 1 and restored.series_index == 3 and restored.set_machine_series(3), "clock rollback keeps shelves")
+	check(restored.shop_day == "2027-01-06" and restored.capsule_cost() == cost, "rollback keeps price")
+	restored.set_day("2027-01-06")
+	check(restored.capsule_cost() == cost, "return to same day keeps price")
+	restored.set_day("2027-01-07")
+	check(restored.capsules_today == 0, "later day resets price")
+	restored.from_dict({"shop_day": "42", "capsules_today": 2})
+	check(restored.first_day.is_empty() and restored.play_day() == 1, "legacy calendar")
+	restored.set_day("42")
+	check(restored.capsules_today == 2, "legacy calendar keeps same-day purchases")
+	restored.set_day("45")
+	check(restored.first_day == "42" and restored.play_day() == 4, "legacy same-day start and numeric dates")
+	g = game()
+	g.set_day("day1")
+	g.set_day("2027-02-29")
+	check(g.play_day() == 1, "invalid dates are harmless")
+
 func test_series_edges() -> void:
 	var config: Dictionary = balance.duplicate(true)
 	config.series_interval_multipliers[1] = 2
@@ -377,6 +550,8 @@ func test_series_edges() -> void:
 	g.upgrades.hopper = 7
 	g.hopper = 90
 	g.timer = g.interval() * 0.75
+	g.set_day("1")
+	g.set_day("2")
 	check(g.next_series() and g.hopper == 90 and g.machine_series == 1, "unlock keeps hopper")
 	check(g.timer == 450 and is_equal_approx(g.odds().rare, 0.025), "new interval and odds")
 	var restored := Economy.new(config, series)

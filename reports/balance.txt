@@ -1,18 +1,31 @@
-Printing: on | Runs per profile: 300 | Days 1-120 | Nearest rank among completions
+Printing: on | Runs per profile: 100 | Days 1-120 | Nearest rank among completions
 Hours/visits  Series     Collected (12)           Maxed
                       Median  P90 Completed  Median  P90 Completed
-        2h/2       1       2    2   100.00%       4    4   100.00%
-        2h/2       2       4    5   100.00%       6    7   100.00%
-        2h/2       3       7    8   100.00%      10   11   100.00%
-        2h/2       4      10   12   100.00%      13   15   100.00%
-All decor (median/P90/completed)     50   61   100.00% | All golden     55   66   100.00% | Median day  L10 4  L20 10  L30 50
-        6h/4       1       1    1   100.00%       2    2   100.00%
-        6h/4       2       2    3   100.00%       4    4   100.00%
+        2h/2       1       2    2   100.00%       5    6   100.00%
+        2h/2       2       3    3   100.00%       8    9   100.00%
+        2h/2       3       4    4   100.00%      10   12   100.00%
+        2h/2       4       7    7   100.00%      13   15   100.00%
+Median days without a new figure or stage before collecting all series: 0
+All decor (median/P90/completed)      -    -     0.00% | All golden     69   88   100.00% | Median day  L10 3  L20 9  L30 61
+2h/2 median purchases/day  D1 11  D2 18  D7 12  D14 12  D30 12  D60 12
+        6h/4       1       1    1   100.00%       3    3   100.00%
+        6h/4       2       2    2   100.00%       4    5   100.00%
         6h/4       3       4    4   100.00%       5    6   100.00%
-        6h/4       4       6    6   100.00%       8    8   100.00%
-All decor (median/P90/completed)     25   31   100.00% | All golden     28   34   100.00% | Median day  L10 2  L20 6  L30 25
+        6h/4       4       7    7   100.00%       8    9   100.00%
+Median days without a new figure or stage before collecting all series: 1
+All decor (median/P90/completed)     27   34   100.00% | All golden     32   38   100.00% | Median day  L10 2  L20 7  L30 26
+6h/4 median purchases/day  D1 31  D2 25  D7 15  D14 14  D30 14  D60 14
        10h/8       1       1    1   100.00%       2    2   100.00%
        10h/8       2       2    2   100.00%       3    3   100.00%
-       10h/8       3       3    3   100.00%       4    4   100.00%
-       10h/8       4       4    5   100.00%       5    6   100.00%
-All decor (median/P90/completed)     16   19   100.00% | All golden     18   22   100.00% | Median day  L10 2  L20 4  L30 16
+       10h/8       3       4    4   100.00%       5    5   100.00%
+       10h/8       4       7    7   100.00%       8    8   100.00%
+Median days without a new figure or stage before collecting all series: 2
+All decor (median/P90/completed)     16   19   100.00% | All golden     19   22   100.00% | Median day  L10 2  L20 5  L30 16
+10h/8 median purchases/day  D1 45  D2 23  D7 16  D14 15  D30 15  D60 15
+      12h/48       1       1    1   100.00%       1    1   100.00%
+      12h/48       2       2    2   100.00%       2    2   100.00%
+      12h/48       3       4    4   100.00%       4    5   100.00%
+      12h/48       4       7    7   100.00%       7    8   100.00%
+Median days without a new figure or stage before collecting all series: 3
+All decor (median/P90/completed)     11   12   100.00% | All golden     11   13   100.00% | Median day  L10 2  L20 4  L30 11
+12h/48 median purchases/day  D1 53  D2 23  D7 17  D14 16  D30 16  D60 16

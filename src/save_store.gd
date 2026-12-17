@@ -1,11 +1,14 @@
 extends RefCounted
 
 static func save_game(path: String, state: Dictionary, now_unix: float) -> bool:
+	return write_json(path, {"state": state, "saved_at": now_unix})
+
+static func write_json(path: String, data: Dictionary) -> bool:
 	var temp: String = path + ".tmp"
 	var file := FileAccess.open(temp, FileAccess.WRITE)
 	if file == null:
 		return false
-	file.store_string(JSON.stringify({"state": state, "saved_at": now_unix}, "", true, true))
+	file.store_string(JSON.stringify(data, "", true, true))
 	file.flush()
 	var ok: bool = file.get_error() == OK
 	file.close()
